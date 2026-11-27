@@ -87,16 +87,17 @@
   .rdmodal button, .rdmodal a.rdbtn{display:block; width:100%; box-sizing:border-box; margin-top:8px; padding:12px; font:inherit; font-size:14px; font-weight:700;
     border-radius:8px; border:1px solid #333; background:#fff; color:#111; text-decoration:none; cursor:pointer;}
   .rdmodal button.primary{background:#111; color:#fff;}
+  .rdmodal textarea{width:100%; box-sizing:border-box; min-height:140px; border:1px solid #bbb; border-radius:8px; padding:10px; font-size:12px; font-family:Consolas,monospace;}
   #storageWarn{background:#c62828; color:#fff; font-size:12px; padding:7px 12px; font-weight:700; line-height:1.5;}
   #licIosHint{background:#fff8e1; border:1px solid #f9a825; color:#5d4037; border-radius:8px; padding:10px; font-size:12.5px; line-height:1.6; margin:0 0 12px;}
   /* 실행 환경 경고 (현장용: 앱 내장 뷰어·파일로 열렸을 때) */
-  #envWarn{background:#b71c1c; color:#fff; font-size:13px; line-height:1.55; padding:10px 14px;}
+  #envWarn{background:#fff8e1; color:#5d4037; border-bottom:2px solid #f9a825; font-size:13px; line-height:1.55; padding:10px 14px;}
   #envWarn .envurl, #licEnvWarn .envurl{font-family:Consolas,monospace; font-size:12.5px; word-break:break-all; margin:6px 0; padding:6px 8px; border-radius:6px;}
-  #envWarn .envurl{background:rgba(255,255,255,0.16);}
-  #envWarn button{border:1px solid #fff; background:transparent; color:#fff; border-radius:6px; padding:6px 12px; font-size:12.5px; font-weight:700;}
-  #licEnvWarn{background:#fdecea; border:1px solid #c62828; color:#8e0000; border-radius:8px; padding:10px; font-size:12.5px; line-height:1.55; margin:0 0 12px;}
-  #licEnvWarn .envurl{background:#fff; border:1px dashed #c62828;}
-  #licBox #licEnvWarn button{width:auto; margin-top:0; padding:6px 12px; font-size:12.5px; background:#c62828;}
+  #envWarn .envurl{background:rgba(0,0,0,0.06);}
+  #envWarn button{border:1px solid #5d4037; background:transparent; color:#5d4037; border-radius:6px; padding:6px 12px; font-size:12.5px; font-weight:700;}
+  #licEnvWarn{background:#fff8e1; border:1px solid #f9a825; color:#5d4037; border-radius:8px; padding:10px; font-size:12.5px; line-height:1.55; margin:0 0 12px;}
+  #licEnvWarn .envurl{background:#fff; border:1px dashed #f9a825;}
+  #licBox #licEnvWarn button{width:auto; margin-top:0; padding:6px 12px; font-size:12.5px; background:#5d4037;}
   .missing{outline:2px solid var(--warn); outline-offset:-2px; border-radius:4px;}
   .defect{border:1px solid #d0d8e0; background:#f8fafc; border-radius:8px; padding:9px; margin-top:8px; position:relative;}
   .defect .grid3{display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;}
@@ -1219,19 +1220,22 @@ function showEnvWarn(){
   if (ENV_KAKAO && ENV_CAN_OPEN) {                          /* 카카오톡 안 브라우저 → 바깥 브라우저로 자동 전환 (한 번만 시도) */
     try { if (!sessionStorage.getItem('wrm3jg_ext')) { sessionStorage.setItem('wrm3jg_ext', '1'); openExternal(); } } catch(e){}
   }
-  const how = ENV_PROBLEM === 'viewer' ? '앱 안의 뷰어(파일 앱·메신저 안 브라우저)' : '파일 열기';
+  const how = ENV_PROBLEM === 'viewer' ? '앱 안의 뷰어·브라우저' : '파일 열기';
   const url = '<div class="envurl">' + PUBLIC_URL + '</div><button type="button" onclick="copyPublicUrl()">주소 복사</button>'
     + (ENV_CAN_OPEN ? ' <button type="button" onclick="openExternal()">' + (IS_IOS ? 'Safari' : 'Chrome') + '로 열기</button>' : '');
   const top = document.getElementById('envWarn');
   if (top) {
-    top.innerHTML = '<b>⚠ 브라우저가 아닌 곳에서 열렸습니다 (' + how + ').</b><br>이 화면에서는 [JSON 저장]·[사진 저장]이 막히거나 입력한 내용이 사라질 수 있습니다. '
-      + '<b>Safari 또는 Chrome</b>을 열고 아래 주소로 접속해 사용하세요.' + url;
+    top.innerHTML = '<b>파일로 열려 있습니다 (' + how + ').</b> 이대로 사용할 수 있습니다.<br>'
+      + '① 저장 버튼을 누르면 <b>공유 창</b>으로 내보내고, 공유가 안 되는 앱에서는 <b>텍스트 복사</b>로 내보냅니다.<br>'
+      + '② 앱에 따라 자동저장이 유지되지 않을 수 있으니 <b>작업 중 수시로 [JSON 저장]</b>으로 백업하세요.<br>'
+      + '가장 안정적인 방법은 Safari·Chrome에서 아래 주소로 여는 것입니다.' + url
+      + ' <button type="button" onclick="document.getElementById(&quot;envWarn&quot;).classList.add(&quot;hidden&quot;)">닫기</button>';
     top.classList.remove('hidden');
   }
   const lic = document.getElementById('licEnvWarn');
   if (lic) {
-    lic.innerHTML = '<b>⚠ 브라우저가 아닌 곳에서 열렸습니다 (' + how + ').</b><br><b>여기에 표시된 기기 ID로 라이선스를 받지 마세요.</b> '
-      + 'Safari 또는 Chrome에서 아래 주소를 열면 나오는 기기 ID를 관리자에게 보내세요. (브라우저마다 기기 ID가 다릅니다)' + url;
+    lic.innerHTML = '<b>파일로 열려 있습니다 (' + how + ').</b><br>기기 ID는 <b>여는 앱마다 다릅니다.</b> 이 앱에서 계속 사용할 것이면 여기에 표시된 ID로 발급받으세요. '
+      + '나중에 Safari·Chrome(아래 주소)으로 옮기면 그 화면의 ID로 다시 발급받아야 합니다.' + url;
     lic.classList.remove('hidden');
   }
 }
@@ -1265,19 +1269,30 @@ function readyModal(name, blob, file){
   const old = document.querySelector('.rdmodal'); if (old) old.remove();
   const m = document.createElement('div'); m.className = 'rdmodal';
   const size = blob.size >= 1048576 ? (blob.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(blob.size / 1024)) + ' KB';
+  /* 텍스트 복사: 다운로드·공유가 모두 막힌 뷰어에서 쓰는 마지막 수단 (JSON 만, 사진은 용량 때문에 제외) */
+  const canCopy = name.slice(-5).toLowerCase() === '.json' && (!!ENV_PROBLEM || !file);
+  let copyTxt = null, nPhoto = 0;
+  if (canCopy) blob.text().then(t => {
+    try { const d = JSON.parse(t); nPhoto = Object.keys(d.photos || {}).length; copyTxt = stateText(d.state); }
+    catch(e) { copyTxt = t; }
+  }).catch(() => {});
   m.innerHTML = '<div class="rdbox"><p><b>파일 준비 완료</b><br><span class="rdname"></span></p>'
     + (file ? '<button type="button" class="primary" id="rd_share">공유 / 파일에 저장</button>' : '')
-    + '<a class="rdbtn" id="rd_dl">다운로드로 저장</a><button type="button" id="rd_close">닫기</button>'
-    + '<div class="rdhint">' + (file
-        ? '<b>[공유 / 파일에 저장]</b>을 누르면 공유 창이 열립니다. <b>[파일에 저장]</b>을 눌러 폴더를 고르거나, 카카오톡·메일로 바로 보낼 수 있습니다.'
-        : '이 브라우저는 공유 창을 지원하지 않습니다. [다운로드로 저장]을 누르세요.') + '</div>'
-    + (ENV_PROBLEM ? '<div class="rdwarn">⚠ 브라우저가 아닌 곳에서 열려 있어 저장이 막힐 수 있습니다. 저장되지 않으면 Safari 또는 Chrome에서 ' + PUBLIC_URL + ' 로 여세요.</div>' : '')
+    + '<a class="rdbtn" id="rd_dl">다운로드로 저장</a>'
+    + (canCopy ? '<button type="button" id="rd_copy">텍스트로 복사 (사진 제외)</button>' : '')
+    + '<button type="button" id="rd_close">닫기</button>'
+    + '<div class="rdhint">' + (ENV_PROBLEM
+        ? '파일로 열었을 때는 앱에 따라 되는 방법이 다릅니다. <b>위에서부터 차례로</b> 눌러 보세요.'
+          + (canCopy ? '<br><b>[텍스트로 복사]</b>는 내용을 글자로 복사합니다. 카카오톡·메일·메모에 붙여넣어 보내고, 받는 쪽은 [⚙ 저장위치] → [텍스트 붙여넣어 불러오기]로 불러옵니다.' : '')
+        : file
+          ? '<b>[공유 / 파일에 저장]</b>을 누르면 공유 창이 열립니다. <b>[파일에 저장]</b>을 눌러 폴더를 고르거나, 카카오톡·메일로 바로 보낼 수 있습니다.'
+          : '이 브라우저는 공유 창을 지원하지 않습니다. [다운로드로 저장]을 누르세요.') + '</div>'
     + '</div>';
   m.querySelector('.rdname').textContent = name + ' (' + size + ')';
   const url = URL.createObjectURL(blob);
   const close = () => { m.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
   const a = m.querySelector('#rd_dl'); a.href = url; a.download = name; a.rel = 'noopener';
-  a.onclick = () => { setTimeout(close, 400); toast('다운로드를 시작했습니다: ' + name); };
+  a.onclick = () => { if (!ENV_PROBLEM) setTimeout(close, 400); toast('다운로드를 시작했습니다: ' + name); };
   if (IS_STANDALONE && file) a.style.display = 'none';       /* 홈 화면 앱에서는 다운로드 링크가 동작하지 않으므로 공유만 보임 */
   const sh = m.querySelector('#rd_share');
   if (sh) sh.onclick = () => {
@@ -1286,10 +1301,37 @@ function readyModal(name, blob, file){
       .catch(e => {
         if (e && e.name === 'AbortError') return;             /* 공유 창을 그냥 닫음 → 창은 그대로 두어 다시 누를 수 있게 */
         a.style.display = '';
-        toast('공유 창을 열지 못했습니다. [다운로드로 저장]을 눌러 보세요.', 6000);
+        toast('공유 창을 열지 못했습니다. 아래 방법을 눌러 보세요.', 6000);
       });
   };
+  const cp = m.querySelector('#rd_copy');
+  if (cp) cp.onclick = () => {
+    if (copyTxt === null) return toast('준비 중입니다. 잠시 뒤 다시 누르세요.');
+    copyText(copyTxt).then(ok => toast(ok ? '복사했습니다' + (nPhoto ? ' (사진 ' + nPhoto + '장은 제외)' : '') + '. 카카오톡·메일·메모에 붙여넣으세요.'
+                                          : '복사하지 못했습니다.', 7000));
+  };
   m.querySelector('#rd_close').onclick = close;
+  document.body.appendChild(m);
+}
+/* 점검 내용을 글자로 (사진 제외 — 사진 설명 목록도 비움) */
+function stateText(st){
+  const c = JSON.parse(JSON.stringify(st || S)); c.cap = {};
+  return JSON.stringify({state: c, photos: {}});
+}
+function pasteImportModal(){
+  const old = document.querySelector('.rdmodal'); if (old) old.remove();
+  const m = document.createElement('div'); m.className = 'rdmodal';
+  m.innerHTML = '<div class="rdbox"><p><b>텍스트 붙여넣어 불러오기</b></p>'
+    + '<textarea id="pi_txt" placeholder="복사해 둔 점검 내용 텍스트를 여기에 붙여넣으세요" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>'
+    + '<button type="button" class="primary" id="pi_ok">불러오기</button><button type="button" id="pi_close">닫기</button>'
+    + '<div class="rdhint">지금 화면의 내용은 불러온 내용으로 바뀝니다. 사진은 텍스트에 들어 있지 않습니다.</div></div>';
+  m.querySelector('#pi_close').onclick = () => m.remove();
+  m.querySelector('#pi_ok').onclick = () => {
+    const t = m.querySelector('#pi_txt').value.trim();
+    if (!t) return;
+    try { applyImported(JSON.parse(t)); m.remove(); alert('불러오기 완료'); }
+    catch(e) { alert('불러오지 못했습니다: ' + e.message + String.fromCharCode(10) + '복사한 텍스트 전체를 빠짐없이 붙여넣었는지 확인하세요.'); }
+  };
   document.body.appendChild(m);
 }
 async function saveIOS(name, blob){
@@ -1356,7 +1398,7 @@ async function saveAsk(name, blob){
 }
 /* 공통 저장 진입점: 현재 저장 모드에 따라 저장. folder = 시설물별 하위 폴더명 */
 async function saveBlob(name, blob, folder){
-  if (IS_IOS) return saveIOS(name, blob);                 /* iPhone·iPad: 공유 창으로 저장 */
+  if (IS_IOS || ENV_PROBLEM) return saveIOS(name, blob);  /* iPhone·iPad, 파일·앱 안 뷰어: 공유 창 → 준비 창(공유·다운로드·텍스트 복사) */
   const m = saveMode();
   try {
     if (m === 'dir') {
@@ -1370,26 +1412,6 @@ async function saveBlob(name, blob, folder){
   } catch(e) {
     if (e && e.name === 'AbortError') return false;
     console.warn('save fallback', e);
-  }
-  if (ENV_PROBLEM) {
-    /* 앱 내장 뷰어는 다운로드를 막는다 → 공유 창([파일에 저장])이 되면 그쪽으로, 안 되면 원인과 해결 방법을 알린 뒤 다운로드를 시도 */
-    try {
-      const f = new File([blob], name, {type: blob.type || 'application/octet-stream'});
-      if (navigator.canShare && navigator.canShare({files: [f]})) {
-        await navigator.share({files: [f], title: name});
-        toast('공유 창에서 [파일에 저장]을 선택했다면 저장되었습니다: ' + name);
-        return true;
-      }
-    } catch(e) {
-      if (e && e.name === 'AbortError') return false;
-    }
-    alert('저장이 막혔을 수 있습니다.' + String.fromCharCode(10, 10)
-      + '이 화면은 브라우저가 아닌 곳(앱 안의 뷰어 또는 파일 열기)에서 열려 있어, 파일 저장이 앱에서 차단됩니다.' + String.fromCharCode(10, 10)
-      + '해결: Safari 또는 Chrome을 열고 아래 주소로 접속해 사용하세요.' + String.fromCharCode(10) + PUBLIC_URL + String.fromCharCode(10, 10)
-      + '※ 브라우저가 바뀌면 기기 ID가 달라져 라이선스를 다시 받아야 하고, 여기서 입력한 내용은 옮겨지지 않습니다.');
-    dlLink(name, blob);
-    toast('저장을 시도했습니다. 파일이 보이지 않으면 Safari·Chrome에서 여세요: ' + name, 7000);
-    return true;
   }
   dlLink(name, blob);
   toast('다운로드 폴더에 저장: ' + name);
@@ -1423,9 +1445,17 @@ async function openSaveSettings(){
   } else {
     html += '<div class="svopt on"><b>이 브라우저</b><br>브라우저 기본 다운로드 폴더에 저장됩니다. 사진은 ZIP 1개로 저장됩니다.<br><span class="svhint">PC의 Chrome·Edge에서는 저장 폴더를 지정할 수 있습니다.</span></div>';
   }
+  html += '<div class="svinfo" style="margin-top:10px"><b>텍스트로 주고받기</b> — 파일 저장이 안 되는 환경(파일로 연 화면 등)에서 사용<br>'
+    + '현재 내용을 글자로 복사해 카카오톡·메일로 보내고, 받는 쪽에서 붙여넣어 불러옵니다. 사진은 포함되지 않습니다.'
+    + '<div class="svrow"><button type="button" id="sv_copy">현재 내용 텍스트 복사</button><button type="button" id="sv_paste">텍스트 붙여넣어 불러오기</button></div></div>';
   html += '</div>';
   box.innerHTML = html;
   box.querySelector('.x').onclick = close;
+  box.querySelector('#sv_copy').onclick = async () => {
+    const ok = await copyText(stateText(S));
+    toast(ok ? '복사했습니다 (사진 제외). 카카오톡·메일·메모에 붙여넣으세요.' : '복사하지 못했습니다.', 6000);
+  };
+  box.querySelector('#sv_paste').onclick = () => { close(); pasteImportModal(); };
   const dirEl = box.querySelector('#sv_dir');
   if (dirEl) { const dir = await getSaveDir(); dirEl.textContent = dir ? '📁 ' + dir.name : '선택된 폴더 없음'; }
   const pick = box.querySelector('#sv_pick');
@@ -1533,29 +1563,30 @@ async function exportJSON(){
   const nm = facilityFolder() + '_' + (S.mode === 'siltae' ? '실태조사' : '정기안전점검') + '_' + new Date().toISOString().slice(0,10);
   await saveBlob(nm + '.json', blob, facilityFolder());
 }
+function applyImported(data){
+  if (!data || typeof data !== 'object' || !data.state || typeof data.state !== 'object') throw new Error('점검 데이터 형식이 아닙니다');
+  const keep = {engineers:S.engineers, appendix:S.appendix, attNames:S.attNames};
+  S = Object.assign({mode:'jeonggi', meta:{}, ans:{}, opinion:{}, defects:[], prep:{}, phreq:{}, sum:{}, cap:{},
+                     engineers:null, appendix:null, attNames:{}}, data.state);
+  /* 사무실에서 현장 JSON을 불러올 때: 사무실에서 이미 입력한 명단·첨부는 유지 */
+  if (APP_MODE === 'office') {
+    if (!S.engineers && keep.engineers) S.engineers = keep.engineers;
+    if (!S.appendix && keep.appendix) S.appendix = keep.appendix;
+    if (Object.keys(S.attNames || {}).length === 0) S.attNames = keep.attNames || {};
+  }
+  if (db && data.photos) {
+    const tx = db.transaction('photos','readwrite').objectStore('photos');
+    Object.entries(data.photos).forEach(([k, v]) => tx.put(v, k));
+  }
+  save(); build();
+}
 function importJSON(ev){
   const f = ev.target.files[0];
   if (!f) return;
   const rd = new FileReader();
   rd.onload = () => {
-    try {
-      const data = JSON.parse(rd.result);
-      const keep = {engineers:S.engineers, appendix:S.appendix, attNames:S.attNames};
-      S = Object.assign({mode:'jeonggi', meta:{}, ans:{}, opinion:{}, defects:[], prep:{}, phreq:{}, sum:{}, cap:{},
-                         engineers:null, appendix:null, attNames:{}}, data.state);
-      /* 사무실에서 현장 JSON을 불러올 때: 사무실에서 이미 입력한 명단·첨부는 유지 */
-      if (APP_MODE === 'office') {
-        if (!S.engineers && keep.engineers) S.engineers = keep.engineers;
-        if (!S.appendix && keep.appendix) S.appendix = keep.appendix;
-        if (Object.keys(S.attNames || {}).length === 0) S.attNames = keep.attNames || {};
-      }
-      if (db && data.photos) {
-        const tx = db.transaction('photos','readwrite').objectStore('photos');
-        Object.entries(data.photos).forEach(([k, v]) => tx.put(v, k));
-      }
-      save(); build();
-      alert('불러오기 완료');
-    } catch(e) { alert('JSON 파싱 실패: ' + e.message); }
+    try { applyImported(JSON.parse(rd.result)); alert('불러오기 완료'); }
+    catch(e) { alert('JSON 파싱 실패: ' + e.message); }
   };
   rd.readAsText(f);
   ev.target.value = '';
