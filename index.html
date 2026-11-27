@@ -77,6 +77,18 @@
   footer button.primary{background:#111; color:#fff;}
   .note{font-size:12px; color:#555; background:#fffbe6; border:1px solid #e6d87a; border-radius:6px; padding:8px 10px; margin:10px 12px;}
   .hidden{display:none!important;}
+  /* iPhone/iPad 저장: '파일 준비 완료' 창 */
+  .rdmodal{position:fixed; inset:0; z-index:1100; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; padding:16px;}
+  .rdmodal .rdbox{background:#fff; border-radius:12px; padding:18px; max-width:380px; width:100%; text-align:center;}
+  .rdmodal p{margin:0 0 12px; font-size:14px; line-height:1.5;}
+  .rdmodal .rdname{font-size:12.5px; color:#555; word-break:break-all;}
+  .rdmodal .rdhint{font-size:12px; color:#666; text-align:left; margin-top:10px; line-height:1.5;}
+  .rdmodal .rdwarn{font-size:12px; color:#b71c1c; text-align:left; margin-top:8px; line-height:1.5; word-break:break-all;}
+  .rdmodal button, .rdmodal a.rdbtn{display:block; width:100%; box-sizing:border-box; margin-top:8px; padding:12px; font:inherit; font-size:14px; font-weight:700;
+    border-radius:8px; border:1px solid #333; background:#fff; color:#111; text-decoration:none; cursor:pointer;}
+  .rdmodal button.primary{background:#111; color:#fff;}
+  #storageWarn{background:#c62828; color:#fff; font-size:12px; padding:7px 12px; font-weight:700; line-height:1.5;}
+  #licIosHint{background:#fff8e1; border:1px solid #f9a825; color:#5d4037; border-radius:8px; padding:10px; font-size:12.5px; line-height:1.6; margin:0 0 12px;}
   /* 실행 환경 경고 (현장용: 앱 내장 뷰어·파일로 열렸을 때) */
   #envWarn{background:#b71c1c; color:#fff; font-size:13px; line-height:1.55; padding:10px 14px;}
   #envWarn .envurl, #licEnvWarn .envurl{font-family:Consolas,monospace; font-size:12.5px; word-break:break-all; margin:6px 0; padding:6px 8px; border-radius:6px;}
@@ -156,6 +168,7 @@
 </head>
 <body>
 <div id="envWarn" class="hidden"></div>
+<div id="storageWarn" class="hidden"></div>
 <header>
   <div class="hbar"><div></div><div></div><div></div><div></div><div></div><div></div></div>
   <div class="htop">
@@ -180,6 +193,7 @@
   <div id="licBox">
     <h2>라이선스 인증</h2>
     <div id="licEnvWarn" class="hidden"></div>
+    <div id="licIosHint" class="hidden"></div>
     <p>우림구조엔지니어링 — 제3종시설물 보고서 시스템<br>이 기기의 <b>기기 ID</b>를 관리자에게 보내고, 받은 <b>라이선스 코드</b>를 등록하세요.</p>
     <div class="liclbl">이 기기의 ID</div>
     <div class="devid" id="licDev">----</div>
@@ -282,7 +296,8 @@ try {
     DB_STORES.forEach(s => { if (!d.objectStoreNames.contains(s)) d.createObjectStore(s); });
   };
   rq.onsuccess = e => { db = e.target.result; renderAllPhotos(); renderAllAtts(); };
-} catch(e){}
+  rq.onerror = () => setTimeout(storageWarn, 0);        /* 개인정보 보호 브라우징·앱 내장 뷰어 등: 사진·첨부 저장 불가 */
+} catch(e){ setTimeout(storageWarn, 0); }
 
 function save(){
   try {
@@ -290,6 +305,7 @@ function save(){
     document.getElementById('savestat').textContent = '자동저장 ' + new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
   } catch(e) {
     document.getElementById('savestat').textContent = '⚠ 자동저장 불가 — JSON 저장 사용';
+    setTimeout(storageWarn, 0);
   }
   updateScore(); updateProgress();
 }
@@ -394,7 +410,13 @@ async function addPhoto(ownerId, file){
   if (!db) { alert('이 열기 방식에서는 사진 저장이 지원되지 않습니다.\nChrome에서 파일을 직접 열거나 http://localhost 로 접속하세요.'); return; }
   const img = await shrink(file, 1600, 0.82);
   const pid = ownerId + '_' + Date.now() + '_' + Math.random().toString(36).slice(2,6);
-  db.transaction('photos','readwrite').objectStore('photos').put(img, pid);
+  const tx = db.transaction('photos','readwrite');
+  tx.objectStore('photos').put(img, pid);
+  tx.onabort = tx.onerror = () => {
+    delete S.cap[pid]; save(); renderPhotos(ownerId);
+    alert('사진을 이 기기에 저장하지 못했습니다 (저장공간 부족일 수 있습니다).' + String.fromCharCode(10)
+      + '[JSON 저장]·[사진 저장]으로 먼저 백업한 뒤, 기기 저장공간을 확보하고 다시 촬영하세요.');
+  };
   S.cap[pid] = ''; save();
   renderPhotos(ownerId);
 }
@@ -1173,10 +1195,33 @@ async function copyPublicUrl(){
   const ok = await copyText(PUBLIC_URL);
   toast(ok ? '주소를 복사했습니다. Safari 또는 Chrome 주소창에 붙여넣으세요.' : '복사하지 못했습니다. 주소를 길게 눌러 복사하세요.');
 }
+const ENV_HREF = location.href;                            /* 활성화 링크의 #license=… 는 licGate 가 지우므로 미리 보관 */
+const ENV_UA = navigator.userAgent || '';
+const ENV_KAKAO = /KAKAOTALK/i.test(ENV_UA);
+const ENV_CAN_OPEN = (location.protocol === 'https:' || location.protocol === 'http:') && (ENV_KAKAO || ENV_UA.indexOf('Android') >= 0);
+function openExternal(){
+  /* 카카오톡은 바깥 브라우저로 여는 공식 주소 형식을 지원(활성화 코드 포함 주소 그대로 전달), Android 는 Chrome 으로 넘김 */
+  if (ENV_KAKAO) location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(ENV_HREF);
+  else if (ENV_UA.indexOf('Android') >= 0)
+    location.href = 'intent://' + location.host + location.pathname + location.search + '#Intent;scheme=https;package=com.android.chrome;end';
+}
 function showEnvWarn(){
+  if (APP_MODE === 'field' && IS_IOS && !IS_STANDALONE && !ENV_PROBLEM) {
+    const h = document.getElementById('licIosHint');
+    if (h) {
+      h.innerHTML = '<b>iPhone·iPad 사용 순서</b><br>① Safari의 <b>공유 [⬆]</b> 버튼 → <b>[홈 화면에 추가]</b><br>'
+        + '② 홈 화면에 생긴 아이콘으로 다시 열기<br>③ <b>그 화면에 나오는 기기 ID</b>로 라이선스를 받아 등록<br>'
+        + 'Safari 탭과 홈 화면 앱은 저장소와 기기 ID가 서로 다르고, Safari 탭은 오래 열지 않으면 작성 내용이 지워질 수 있습니다.';
+      h.classList.remove('hidden');
+    }
+  }
   if (!ENV_PROBLEM) return;
+  if (ENV_KAKAO && ENV_CAN_OPEN) {                          /* 카카오톡 안 브라우저 → 바깥 브라우저로 자동 전환 (한 번만 시도) */
+    try { if (!sessionStorage.getItem('wrm3jg_ext')) { sessionStorage.setItem('wrm3jg_ext', '1'); openExternal(); } } catch(e){}
+  }
   const how = ENV_PROBLEM === 'viewer' ? '앱 안의 뷰어(파일 앱·메신저 안 브라우저)' : '파일 열기';
-  const url = '<div class="envurl">' + PUBLIC_URL + '</div><button type="button" onclick="copyPublicUrl()">주소 복사</button>';
+  const url = '<div class="envurl">' + PUBLIC_URL + '</div><button type="button" onclick="copyPublicUrl()">주소 복사</button>'
+    + (ENV_CAN_OPEN ? ' <button type="button" onclick="openExternal()">' + (IS_IOS ? 'Safari' : 'Chrome') + '로 열기</button>' : '');
   const top = document.getElementById('envWarn');
   if (top) {
     top.innerHTML = '<b>⚠ 브라우저가 아닌 곳에서 열렸습니다 (' + how + ').</b><br>이 화면에서는 [JSON 저장]·[사진 저장]이 막히거나 입력한 내용이 사라질 수 있습니다. '
@@ -1200,6 +1245,69 @@ function toast(text, ms){
   const t = document.createElement('div'); t.id = 'toast'; t.textContent = text;
   document.body.appendChild(t);
   setTimeout(() => t.remove(), ms || 4500);
+}
+/* ====== iPhone·iPad 저장 ======
+   iOS Safari 는 화면이 만든 파일의 '다운로드'가 불안정하고(사진을 모으는 동안 사용자 동작 유효 시간이 지나면 조용히 무시됨),
+   홈 화면 앱에서는 다운로드가 아예 되지 않는다 → 공유 창([파일에 저장]·카카오톡·메일)으로 내보낸다.
+   공유 창이 거부되면 '파일 준비 완료' 창을 띄워 버튼을 한 번 더 누르게 한다(그 누름이 새 사용자 동작이 되어 반드시 열림). */
+const IS_STANDALONE = !!navigator.standalone || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+/* 저장공간 영구 보존 요청 — Safari 는 한동안 열지 않은 사이트의 저장 내용(작성 자료·사진·기기 ID)을 지울 수 있다 */
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch(e){}
+function storageWarn(){
+  const w = document.getElementById('storageWarn');
+  if (!w || !w.classList.contains('hidden')) return;
+  w.textContent = '⚠ 이 방식으로 열면 자동저장·사진 저장이 되지 않습니다. 작성 중 수시로 [JSON 저장]으로 백업하고, 화면을 닫거나 새로고침하지 마세요. '
+    + (IS_IOS ? '(개인정보 보호 브라우징을 끄고, Safari에서 [공유 → 홈 화면에 추가] 후 홈 화면 아이콘으로 실행하세요)'
+              : '(Chrome에서 웹 주소로 열면 자동저장 됩니다)');
+  w.classList.remove('hidden');
+}
+function readyModal(name, blob, file){
+  const old = document.querySelector('.rdmodal'); if (old) old.remove();
+  const m = document.createElement('div'); m.className = 'rdmodal';
+  const size = blob.size >= 1048576 ? (blob.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(blob.size / 1024)) + ' KB';
+  m.innerHTML = '<div class="rdbox"><p><b>파일 준비 완료</b><br><span class="rdname"></span></p>'
+    + (file ? '<button type="button" class="primary" id="rd_share">공유 / 파일에 저장</button>' : '')
+    + '<a class="rdbtn" id="rd_dl">다운로드로 저장</a><button type="button" id="rd_close">닫기</button>'
+    + '<div class="rdhint">' + (file
+        ? '<b>[공유 / 파일에 저장]</b>을 누르면 공유 창이 열립니다. <b>[파일에 저장]</b>을 눌러 폴더를 고르거나, 카카오톡·메일로 바로 보낼 수 있습니다.'
+        : '이 브라우저는 공유 창을 지원하지 않습니다. [다운로드로 저장]을 누르세요.') + '</div>'
+    + (ENV_PROBLEM ? '<div class="rdwarn">⚠ 브라우저가 아닌 곳에서 열려 있어 저장이 막힐 수 있습니다. 저장되지 않으면 Safari 또는 Chrome에서 ' + PUBLIC_URL + ' 로 여세요.</div>' : '')
+    + '</div>';
+  m.querySelector('.rdname').textContent = name + ' (' + size + ')';
+  const url = URL.createObjectURL(blob);
+  const close = () => { m.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
+  const a = m.querySelector('#rd_dl'); a.href = url; a.download = name; a.rel = 'noopener';
+  a.onclick = () => { setTimeout(close, 400); toast('다운로드를 시작했습니다: ' + name); };
+  if (IS_STANDALONE && file) a.style.display = 'none';       /* 홈 화면 앱에서는 다운로드 링크가 동작하지 않으므로 공유만 보임 */
+  const sh = m.querySelector('#rd_share');
+  if (sh) sh.onclick = () => {
+    navigator.share({files: [file], title: name})
+      .then(() => { close(); toast('공유 창에서 [파일에 저장]을 선택했다면 저장되었습니다: ' + name, 6000); })
+      .catch(e => {
+        if (e && e.name === 'AbortError') return;             /* 공유 창을 그냥 닫음 → 창은 그대로 두어 다시 누를 수 있게 */
+        a.style.display = '';
+        toast('공유 창을 열지 못했습니다. [다운로드로 저장]을 눌러 보세요.', 6000);
+      });
+  };
+  m.querySelector('#rd_close').onclick = close;
+  document.body.appendChild(m);
+}
+async function saveIOS(name, blob){
+  let file = null;
+  try { file = new File([blob], name, {type: blob.type || 'application/octet-stream'}); } catch(e){}
+  if (!(file && navigator.canShare && navigator.canShare({files: [file]}))) file = null;
+  if (file) {
+    try {
+      await navigator.share({files: [file], title: name});
+      toast('공유 창에서 [파일에 저장]을 선택했다면 저장되었습니다: ' + name, 6000);
+      return true;
+    } catch(e) {
+      if (e && e.name === 'AbortError') return false;         /* 사용자가 공유 창을 닫음 */
+      /* NotAllowedError 등: 사용자 동작 유효 시간이 지나 거부됨 → 아래 창에서 한 번 더 누르게 함 */
+    }
+  }
+  readyModal(name, blob, file);
+  return true;
 }
 function dlLink(name, blob){
   const a = document.createElement('a');
@@ -1248,6 +1356,7 @@ async function saveAsk(name, blob){
 }
 /* 공통 저장 진입점: 현재 저장 모드에 따라 저장. folder = 시설물별 하위 폴더명 */
 async function saveBlob(name, blob, folder){
+  if (IS_IOS) return saveIOS(name, blob);                 /* iPhone·iPad: 공유 창으로 저장 */
   const m = saveMode();
   try {
     if (m === 'dir') {
