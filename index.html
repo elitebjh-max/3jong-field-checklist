@@ -77,6 +77,14 @@
   footer button.primary{background:#111; color:#fff;}
   .note{font-size:12px; color:#555; background:#fffbe6; border:1px solid #e6d87a; border-radius:6px; padding:8px 10px; margin:10px 12px;}
   .hidden{display:none!important;}
+  /* 실행 환경 경고 (현장용: 앱 내장 뷰어·파일로 열렸을 때) */
+  #envWarn{background:#b71c1c; color:#fff; font-size:13px; line-height:1.55; padding:10px 14px;}
+  #envWarn .envurl, #licEnvWarn .envurl{font-family:Consolas,monospace; font-size:12.5px; word-break:break-all; margin:6px 0; padding:6px 8px; border-radius:6px;}
+  #envWarn .envurl{background:rgba(255,255,255,0.16);}
+  #envWarn button{border:1px solid #fff; background:transparent; color:#fff; border-radius:6px; padding:6px 12px; font-size:12.5px; font-weight:700;}
+  #licEnvWarn{background:#fdecea; border:1px solid #c62828; color:#8e0000; border-radius:8px; padding:10px; font-size:12.5px; line-height:1.55; margin:0 0 12px;}
+  #licEnvWarn .envurl{background:#fff; border:1px dashed #c62828;}
+  #licBox #licEnvWarn button{width:auto; margin-top:0; padding:6px 12px; font-size:12.5px; background:#c62828;}
   .missing{outline:2px solid var(--warn); outline-offset:-2px; border-radius:4px;}
   .defect{border:1px solid #d0d8e0; background:#f8fafc; border-radius:8px; padding:9px; margin-top:8px; position:relative;}
   .defect .grid3{display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;}
@@ -120,8 +128,8 @@
   .attdir button{padding:6px 10px; font-size:12px; border:1px solid #333; border-radius:6px; background:#fff; cursor:pointer;}
   /* ===== 라이선스 ===== */
   #licOverlay{position:fixed; inset:0; background:rgba(10,10,20,0.92); z-index:1000;
-    display:flex; align-items:center; justify-content:center; padding:16px;}
-  #licBox{background:#fff; border-radius:14px; padding:26px; width:420px; max-width:96vw;}
+    display:flex; align-items:flex-start; justify-content:center; padding:16px; overflow-y:auto;}   /* 상자가 화면보다 길면 스크롤 (상자 margin:auto 가 여유 있을 때 가운데 정렬) */
+  #licBox{background:#fff; border-radius:14px; padding:26px; width:420px; max-width:96vw; margin:auto;}
   #licBox h2{font-size:17px; margin:0 0 6px;}
   #licBox p{font-size:12.5px; color:#666; margin:0 0 14px; line-height:1.5;}
   #licBox input{width:100%; border:1px solid #bbb; border-radius:8px; padding:10px; font-size:13px; font-family:Consolas,monospace;}
@@ -147,6 +155,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 </head>
 <body>
+<div id="envWarn" class="hidden"></div>
 <header>
   <div class="hbar"><div></div><div></div><div></div><div></div><div></div><div></div></div>
   <div class="htop">
@@ -170,6 +179,7 @@
 <div id="licOverlay" class="hidden">
   <div id="licBox">
     <h2>라이선스 인증</h2>
+    <div id="licEnvWarn" class="hidden"></div>
     <p>우림구조엔지니어링 — 제3종시설물 보고서 시스템<br>이 기기의 <b>기기 ID</b>를 관리자에게 보내고, 받은 <b>라이선스 코드</b>를 등록하세요.</p>
     <div class="liclbl">이 기기의 ID</div>
     <div class="devid" id="licDev">----</div>
@@ -1142,6 +1152,44 @@ function setMode(m){
    - Android·iOS    : 브라우저 기본 다운로드(또는 공유 창) — 폴더 기억 불가
    지정 폴더 핸들은 IndexedDB('wrm3jg_kv')에 보관되어 다음 실행 때도 유지됨 (권한 재확인만 필요)
    ============================================================ */
+/* ====== 실행 환경 점검 (현장용) ======
+   체크리스트를 Safari·Chrome 같은 브라우저가 아니라 파일 앱의 내장 HTML 뷰어, 메신저 안 브라우저, 휴대기기의 파일 열기로 열면
+   다운로드(저장)가 앱에서 차단되고 자동 저장·기기 ID 도 브라우저와 따로 놀아 현장에서 자료를 잃을 수 있다 → 눈에 띄게 경고 */
+const PUBLIC_URL = 'https://elitebjh-max.github.io/3jong-field-checklist/';
+function envProblem(ua, proto, standalone, touchPoints){
+  if (ua === undefined) ua = navigator.userAgent || '';
+  if (proto === undefined) proto = location.protocol;
+  if (touchPoints === undefined) touchPoints = navigator.maxTouchPoints || 0;
+  if (standalone === undefined) standalone = !!navigator.standalone || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  const ios = /iPad|iPhone|iPod/.test(ua) || (ua.indexOf('Macintosh') >= 0 && touchPoints > 1);
+  const android = ua.indexOf('Android') >= 0;
+  if (ios && !standalone && ua.indexOf('Safari/') < 0) return 'viewer';            /* iOS 앱 내장 웹뷰: 파일 앱 뷰어·메신저 안 브라우저 */
+  if (android && ua.indexOf('; wv)') >= 0) return 'viewer';                       /* Android 앱 내장 웹뷰 */
+  if ((ios || android) && proto !== 'https:' && proto !== 'http:') return 'file';  /* 휴대기기에서 파일로 직접 열림 */
+  return null;
+}
+const ENV_PROBLEM = APP_MODE === 'field' ? envProblem() : null;
+async function copyPublicUrl(){
+  const ok = await copyText(PUBLIC_URL);
+  toast(ok ? '주소를 복사했습니다. Safari 또는 Chrome 주소창에 붙여넣으세요.' : '복사하지 못했습니다. 주소를 길게 눌러 복사하세요.');
+}
+function showEnvWarn(){
+  if (!ENV_PROBLEM) return;
+  const how = ENV_PROBLEM === 'viewer' ? '앱 안의 뷰어(파일 앱·메신저 안 브라우저)' : '파일 열기';
+  const url = '<div class="envurl">' + PUBLIC_URL + '</div><button type="button" onclick="copyPublicUrl()">주소 복사</button>';
+  const top = document.getElementById('envWarn');
+  if (top) {
+    top.innerHTML = '<b>⚠ 브라우저가 아닌 곳에서 열렸습니다 (' + how + ').</b><br>이 화면에서는 [JSON 저장]·[사진 저장]이 막히거나 입력한 내용이 사라질 수 있습니다. '
+      + '<b>Safari 또는 Chrome</b>을 열고 아래 주소로 접속해 사용하세요.' + url;
+    top.classList.remove('hidden');
+  }
+  const lic = document.getElementById('licEnvWarn');
+  if (lic) {
+    lic.innerHTML = '<b>⚠ 브라우저가 아닌 곳에서 열렸습니다 (' + how + ').</b><br><b>여기에 표시된 기기 ID로 라이선스를 받지 마세요.</b> '
+      + 'Safari 또는 Chrome에서 아래 주소를 열면 나오는 기기 ID를 관리자에게 보내세요. (브라우저마다 기기 ID가 다릅니다)' + url;
+    lic.classList.remove('hidden');
+  }
+}
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const CAN_DIR = !IS_IOS && 'showDirectoryPicker' in window;
 const CAN_ASK = !IS_IOS && 'showSaveFilePicker' in window;
@@ -1213,6 +1261,26 @@ async function saveBlob(name, blob, folder){
   } catch(e) {
     if (e && e.name === 'AbortError') return false;
     console.warn('save fallback', e);
+  }
+  if (ENV_PROBLEM) {
+    /* 앱 내장 뷰어는 다운로드를 막는다 → 공유 창([파일에 저장])이 되면 그쪽으로, 안 되면 원인과 해결 방법을 알린 뒤 다운로드를 시도 */
+    try {
+      const f = new File([blob], name, {type: blob.type || 'application/octet-stream'});
+      if (navigator.canShare && navigator.canShare({files: [f]})) {
+        await navigator.share({files: [f], title: name});
+        toast('공유 창에서 [파일에 저장]을 선택했다면 저장되었습니다: ' + name);
+        return true;
+      }
+    } catch(e) {
+      if (e && e.name === 'AbortError') return false;
+    }
+    alert('저장이 막혔을 수 있습니다.' + String.fromCharCode(10, 10)
+      + '이 화면은 브라우저가 아닌 곳(앱 안의 뷰어 또는 파일 열기)에서 열려 있어, 파일 저장이 앱에서 차단됩니다.' + String.fromCharCode(10, 10)
+      + '해결: Safari 또는 Chrome을 열고 아래 주소로 접속해 사용하세요.' + String.fromCharCode(10) + PUBLIC_URL + String.fromCharCode(10, 10)
+      + '※ 브라우저가 바뀌면 기기 ID가 달라져 라이선스를 다시 받아야 하고, 여기서 입력한 내용은 옮겨지지 않습니다.');
+    dlLink(name, blob);
+    toast('저장을 시도했습니다. 파일이 보이지 않으면 Safari·Chrome에서 여세요: ' + name, 7000);
+    return true;
   }
   dlLink(name, blob);
   toast('다운로드 폴더에 저장: ' + name);
@@ -1660,6 +1728,7 @@ async function submitLicense(){
   licUnlock(r);
 }
 
+showEnvWarn();
 build();
 licGate();
 window.addEventListener('DOMContentLoaded', () => { renderAllPhotos(); renderAllAtts(); });

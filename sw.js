@@ -1,7 +1,7 @@
 /* 오프라인 지원 서비스워커 — GitHub Pages(https)로 배포했을 때만 등록됨
    네트워크 우선(최신 버전 반영) + 3초 안에 응답 없으면 캐시 사용(지하층 등 통신 불가 구역)
    CACHE 값은 build_html.py 가 빌드 시각으로 자동 갱신 */
-const CACHE = 'wrm3jg-202610222039';
+const CACHE = 'wrm3jg-202611271630';
 const FILES = ['index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
