@@ -544,6 +544,11 @@ function dropZone(slotKey, accept){
 
 /* ====== 화면 구성 ====== */
 function build(){
+  /* 화면을 다시 그리기 전에 절(펼침/접힘) 상태와 스크롤 위치를 기억했다가 끝에서 되돌린다.
+     유·무 선택, 행 추가·삭제 등은 화면 전체를 다시 그리는데, 그때마다 열어 둔 절이 기본 상태(닫힘)로 돌아가던 문제 방지 */
+  const _open = {};
+  M.querySelectorAll('details[id]').forEach(d => { _open[d.id] = d.open; });
+  const _scrollY = window.scrollY;
   M.innerHTML = '';
   const isSiltae = S.mode === 'siltae';
   const isOffice = APP_MODE === 'office';
@@ -973,7 +978,9 @@ function build(){
       : '<br><b>사무실용:</b> 현장 JSON을 불러온 뒤 기술자 명단·종합의견·첨부자료를 채우고 <b>[워드 생성]</b> 또는 <b>[한글 생성]</b>을 누르면 보고서가 완성됩니다. 저장 위치는 <b>[⚙ 저장위치]</b>에서 지정합니다. 점수·등급은 서버에서 매뉴얼 산식으로 재계산·검증됩니다.');
   M.appendChild(note);
 
+  M.querySelectorAll('details[id]').forEach(d => { if (d.id in _open) d.open = _open[d.id]; });
   updateScore(); updateProgress(); renderAllPhotos(); renderAllAtts();
+  window.scrollTo(0, _scrollY);
 }
 
 function drawGanttPreview(){
