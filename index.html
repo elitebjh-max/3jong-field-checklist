@@ -69,6 +69,12 @@
   .ph{position:relative; width:74px;}
   .ph img{width:74px; height:74px; object-fit:cover; border-radius:6px; border:1px solid #ccc; display:block;}
   .ph .del{position:absolute; top:-6px; right:-6px; width:20px; height:20px; border-radius:50%; background:#c62828; color:#fff; border:none; font-size:12px; line-height:1; cursor:pointer;}
+  .ph .ord{position:absolute; top:2px; left:2px; min-width:16px; height:16px; padding:0 3px; border-radius:8px; background:rgba(0,0,0,.62); color:#fff; font-size:10px; line-height:16px; text-align:center; pointer-events:none;}
+  .ph .mv{position:absolute; top:52px; width:22px; height:20px; border:none; background:rgba(0,0,0,.62); color:#fff; font-size:11px; line-height:1; padding:0; cursor:pointer;}
+  .ph .mv.l{left:1px; border-radius:0 5px 0 5px;}
+  .ph .mv.r{right:1px; border-radius:5px 0 5px 0;}
+  .ph.dragging{opacity:.35;}
+  .ph.dropto img{outline:3px solid var(--blue);}
   .ph .fname{width:74px; font-size:9px; color:#666; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;}
   .addph{display:inline-flex; align-items:center; gap:5px; margin-top:8px; font-size:12.5px; border:1px dashed #888; border-radius:6px; padding:6px 10px; background:#fafafa; cursor:pointer;}
   .memo-label{font-size:11.5px; color:#666; margin-top:6px;}
@@ -102,7 +108,10 @@
   .defect{border:1px solid #d0d8e0; background:#f8fafc; border-radius:8px; padding:9px; margin-top:8px; position:relative;}
   .defect .grid3{display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;}
   .defect .grid1{margin-top:6px;}
-  .defect .rm{position:absolute; top:6px; right:6px; background:#c62828; color:#fff; border:none; border-radius:6px; font-size:11px; padding:3px 8px; cursor:pointer;}
+  .defect .dtools{position:absolute; top:6px; right:6px; display:flex; gap:4px;}
+  .defect .rm{background:#c62828; color:#fff; border:none; border-radius:6px; font-size:11px; padding:3px 8px; cursor:pointer;}
+  .defect .mvd{background:#fff; color:#333; border:1px solid #999; border-radius:6px; font-size:11px; padding:2px 8px; cursor:pointer;}
+  .defect .mvd:disabled{opacity:.3; cursor:default;}
   .adddef{margin-top:8px; font-size:13px; border:1px dashed var(--blue); color:var(--blue); border-radius:6px; padding:7px 12px; background:#f4f8ff; cursor:pointer; display:inline-block;}
   /* 첨부자료 (사무실용) */
   .slot{border:1px solid #d5d5d5; border-radius:8px; margin:8px 12px; background:#fff;}
@@ -444,24 +453,128 @@ function shrink(file, maxW, q, keepAlpha){
     img.src = URL.createObjectURL(file);
   });
 }
+/* 사진 순서 = S.cap 의 키 순서 (화면·사진 저장·보고서가 모두 이 순서를 따름) */
+function photoKeys(ownerId){ return Object.keys(S.cap).filter(k => k.startsWith(ownerId + '_')); }
+function movePhoto(ownerId, pid, toIdx){
+  const mine = photoKeys(ownerId), from = mine.indexOf(pid);
+  toIdx = Math.max(0, Math.min(mine.length - 1, toIdx));
+  if (from < 0 || toIdx === from) return;
+  mine.splice(from, 1); mine.splice(toIdx, 0, pid);
+  const nc = {}; let n = 0;
+  Object.keys(S.cap).forEach(k => {
+    if (k.startsWith(ownerId + '_')) { const q = mine[n++]; nc[q] = S.cap[q]; } else nc[k] = S.cap[k];
+  });
+  S.cap = nc; save(); renderPhotos(ownerId);
+}
+let _phDrag = null;
 function renderPhotos(ownerId){
   const list = document.getElementById('ph_' + ownerId);
   if (!list || !db) return;
   const tx = db.transaction('photos').objectStore('photos');
-  const keys = Object.keys(S.cap).filter(k => k.startsWith(ownerId + '_'));
+  const keys = photoKeys(ownerId);
+  const tok = list._tok = (list._tok || 0) + 1;      /* 연달아 다시 그릴 때 앞선 요청의 결과가 섞이지 않게 */
   list.innerHTML = '';
-  keys.forEach(pid => {
-    tx.get(pid).onsuccess = e => {
-      if (!e.target.result) return;
+  let left = keys.length;
+  const got = {};
+  const draw = () => {
+    if (list._tok !== tok) return;
+    const shown = keys.filter(k => got[k]);
+    shown.forEach((pid, n) => {
       const d = document.createElement('div'); d.className = 'ph';
-      const im = document.createElement('img'); im.src = e.target.result;
+      const im = document.createElement('img'); im.src = got[pid]; im.draggable = false;
       im.onclick = () => { const w = window.open(''); w.document.write('<img src="' + im.src + '" style="max-width:100%">'); };
       const del = document.createElement('button'); del.className = 'del'; del.textContent = '×';
       del.onclick = () => { if (confirm('사진을 삭제할까요?')) { db.transaction('photos','readwrite').objectStore('photos').delete(pid); delete S.cap[pid]; save(); renderPhotos(ownerId); } };
       d.appendChild(im); d.appendChild(del);
+      if (shown.length > 1) {
+        const pos = keys.indexOf(pid);
+        const od = document.createElement('span'); od.className = 'ord'; od.textContent = n + 1;
+        d.appendChild(od);
+        if (n > 0) {
+          const l = document.createElement('button'); l.className = 'mv l'; l.textContent = '◀'; l.title = '앞으로';
+          l.onclick = () => movePhoto(ownerId, pid, keys.indexOf(shown[n - 1]));
+          d.appendChild(l);
+        }
+        if (n < shown.length - 1) {
+          const r = document.createElement('button'); r.className = 'mv r'; r.textContent = '▶'; r.title = '뒤로';
+          r.onclick = () => movePhoto(ownerId, pid, keys.indexOf(shown[n + 1]));
+          d.appendChild(r);
+        }
+        /* 끌어다 놓기 (PC) — 같은 묶음 안에서만 */
+        d.draggable = true; d.title = '끌어서 순서 변경';
+        d.ondragstart = ev => { _phDrag = {ownerId, pid}; d.classList.add('dragging'); try { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', pid); } catch(e) {} };
+        d.ondragend = () => { _phDrag = null; d.classList.remove('dragging'); list.querySelectorAll('.dropto').forEach(x => x.classList.remove('dropto')); };
+        d.ondragover = ev => { if (_phDrag && _phDrag.ownerId === ownerId && _phDrag.pid !== pid) { ev.preventDefault(); d.classList.add('dropto'); } };
+        d.ondragleave = () => d.classList.remove('dropto');
+        d.ondrop = ev => {
+          if (!_phDrag || _phDrag.ownerId !== ownerId || _phDrag.pid === pid) return;
+          ev.preventDefault();
+          const moving = _phDrag.pid; _phDrag = null;
+          movePhoto(ownerId, moving, pos);
+        };
+      }
       list.appendChild(d);
-    };
+    });
+  };
+  if (!left) return;
+  keys.forEach(pid => {
+    const rq = tx.get(pid);
+    rq.onsuccess = () => { if (rq.result) got[pid] = rq.result; if (!--left) draw(); };
+    rq.onerror = () => { if (!--left) draw(); };
   });
+}
+/* 결함 번호가 바뀔 때(순서 변경·삭제) 사진 키 def<번호>_… 를 새 번호로 옮긴다.
+   map = {옛 번호: 새 번호 | null(삭제)}. 기기 저장소(IndexedDB) 반영이 끝난 뒤에만 S.cap 을 바꾸므로 실패해도 사진이 어긋나지 않는다. */
+function rekeyDefPhotos(map){
+  return new Promise(res => {
+    const ren = {};
+    Object.keys(S.cap).forEach(k => {
+      const m = k.match(/^def(\d+)_(.*)$/);
+      if (m && (m[1] in map)) ren[k] = map[m[1]] === null ? null : 'def' + map[m[1]] + '_' + m[2];
+    });
+    const olds = Object.keys(ren);
+    const apply = () => {
+      const nc = {};
+      Object.keys(S.cap).forEach(k => { if (!(k in ren)) nc[k] = S.cap[k]; else if (ren[k]) nc[ren[k]] = S.cap[k]; });
+      S.cap = nc; res(true);
+    };
+    if (!olds.length || !db) return apply();
+    let tx;
+    try { tx = db.transaction('photos', 'readwrite'); } catch(e) { return res(false); }
+    const st = tx.objectStore('photos'), vals = {};
+    let left = olds.length;
+    olds.forEach(k => {
+      const rq = st.get(k);
+      rq.onsuccess = () => {
+        vals[k] = rq.result;
+        if (--left) return;
+        olds.forEach(o => st.delete(o));
+        olds.forEach(o => { if (ren[o] && vals[o]) st.put(vals[o], ren[o]); });
+      };
+    });
+    tx.oncomplete = apply;
+    tx.onabort = tx.onerror = () => res(false);
+  });
+}
+let _defBusy = false;
+async function changeDefects(map, mutate){
+  if (_defBusy) return;
+  _defBusy = true;
+  try {
+    if (await rekeyDefPhotos(map)) { mutate(); save(); }
+    else alert('사진을 옮기지 못해 변경을 취소했습니다. 잠시 후 다시 시도하세요.');
+  } finally { _defBusy = false; }
+  renderDefects();
+}
+function moveDefect(i, j){
+  if (j < 0 || j >= S.defects.length) return;
+  const map = {}; map[i] = j; map[j] = i;
+  return changeDefects(map, () => { const t = S.defects[i]; S.defects[i] = S.defects[j]; S.defects[j] = t; });
+}
+function removeDefect(i){
+  const map = {}; map[i] = null;
+  for (let k = i + 1; k < S.defects.length; k++) map[k] = k - 1;
+  return changeDefects(map, () => { S.defects.splice(i, 1); });
 }
 function renderAllPhotos(){ document.querySelectorAll('[id^=ph_]').forEach(el => renderPhotos(el.id.slice(3))); }
 
@@ -1086,21 +1199,22 @@ function renderDefects(){
   if (!wrap) return;
   wrap.innerHTML = '';
   const info = document.createElement('div'); info.style.cssText = 'font-size:12.5px;color:#555;';
-  info.textContent = '결함 1건 = 보고서 표 1행 + 사진. 발견 순서대로 입력하면 【사진N】 번호가 자동 부여됩니다.';
+  info.textContent = '결함 1건 = 보고서 표 1행 + 사진. 【사진N】 번호는 위에서부터 자동 부여됩니다. 결함 순서는 ▲▼, 한 결함 안의 사진 순서는 사진의 ◀▶ 또는 끌어다 놓기로 바꿉니다.';
   wrap.appendChild(info);
   S.defects.forEach((df, i) => {
     const box = document.createElement('div'); box.className = 'defect'; box.id = 'def_' + i;
     const rm = document.createElement('button'); rm.className = 'rm'; rm.textContent = '삭제';
-    rm.onclick = () => {
-      if (!confirm('결함 #' + (i + 1) + ' 을 삭제할까요?')) return;
-      Object.keys(S.cap).filter(k => k.startsWith('def' + i + '_')).forEach(k => {
-        if (db) db.transaction('photos','readwrite').objectStore('photos').delete(k);
-        delete S.cap[k];
-      });
-      S.defects.splice(i, 1);
-      save(); renderDefects();
-    };
-    box.appendChild(rm);
+    rm.onclick = () => { if (confirm('결함 #' + (i + 1) + ' 을 삭제할까요?')) removeDefect(i); };
+    const tools = document.createElement('div'); tools.className = 'dtools';
+    if (S.defects.length > 1) {
+      const up = document.createElement('button'); up.className = 'mvd'; up.textContent = '▲'; up.title = '앞 번호로 (사진 번호도 함께 바뀜)';
+      up.disabled = i === 0; up.onclick = () => moveDefect(i, i - 1);
+      const dn = document.createElement('button'); dn.className = 'mvd'; dn.textContent = '▼'; dn.title = '뒷 번호로 (사진 번호도 함께 바뀜)';
+      dn.disabled = i === S.defects.length - 1; dn.onclick = () => moveDefect(i, i + 1);
+      tools.appendChild(up); tools.appendChild(dn);
+    }
+    tools.appendChild(rm);
+    box.appendChild(tools);
     const no = document.createElement('div'); no.style.cssText = 'font-weight:700;font-size:13px;margin-bottom:6px;';
     no.textContent = `결함 #${i + 1} 【사진${i + 1}】`;
     box.appendChild(no);
@@ -1519,7 +1633,11 @@ function photoFileList(photos){
     else if (kind === 'def') { const df = S.defects[idx] || {}; label = '결함' + String(idx + 1).padStart(2, '0') + '_' + clip([df.area, df.floor, df.content].filter(Boolean).join('_'), 40); ord = 100 + idx; }
     else { label = '일반'; ord = 900; }
     return {pid, kind:kind + idx, label, ord, ts};
-  }).sort((a, b) => a.ord - b.ord || a.ts - b.ts);
+  });
+  /* 같은 묶음 안에서는 화면에서 정한 순서(S.cap 키 순서)를 따름 */
+  const capOrd = {}; Object.keys(S.cap).forEach((k, n) => { capOrd[k] = n; });
+  const co = pid => (pid in capOrd ? capOrd[pid] : 1e9);
+  info.sort((a, b) => a.ord - b.ord || co(a.pid) - co(b.pid) || a.ts - b.ts);
   const files = [], rows = [['구분', '파일명', '설명', '촬영시각']], seq = {}, used = new Set();
   for (const x of info) {
     seq[x.kind] = (seq[x.kind] || 0) + 1;
