@@ -125,6 +125,19 @@
   .drop .att .pdfbox{width:80px; height:58px; border:1px solid #c99; border-radius:4px; background:#fff5f5; display:flex; align-items:center; justify-content:center; font-weight:700; color:#c33; font-size:11px;}
   .drop .att .del{position:absolute; top:-6px; right:-6px; width:18px; height:18px; border-radius:50%; background:#c62828; color:#fff; border:none; font-size:11px; line-height:1; cursor:pointer;}
   .drop .att .fname{font-size:9px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;}
+  /* 이전점검 비교 사진·부록 자동 구성 (사무실용) */
+  .slot .shead .mvb{border:1px solid #999; background:#fff; border-radius:5px; cursor:pointer; padding:2px 7px;}
+  .slot .shead .mvb:disabled{opacity:.3; cursor:default;}
+  .slot .shead .rmb{background:#c62828; color:#fff; border:none; border-radius:6px; font-size:11px; padding:4px 8px; cursor:pointer;}
+  .slot .shead .cno{font-size:12px; font-weight:700; white-space:nowrap;}
+  .slot .shead select{font-size:11.5px; padding:4px; max-width:150px;}
+  .cmpgrid{display:grid; grid-template-columns:1fr 1fr;}
+  .cmpgrid .cmplab{font-size:11px; font-weight:700; color:#555; padding:7px 10px 0;}
+  .apxmode{display:flex; gap:6px; padding:8px 10px 0; flex-wrap:wrap; align-items:center; font-size:11.5px; color:#666;}
+  .apxinfo{margin:8px 10px 10px; font-size:12px; color:#444; line-height:1.65; background:#f6f9ff; border:1px solid #d6e2f5; border-radius:6px; padding:8px 10px;}
+  .apxinfo .warn{color:#b26a00; font-weight:700;}
+  .apxsub{font-size:11.5px; font-weight:700; color:#555; padding:2px 10px 0;}
+  @media (max-width:480px){ .cmpgrid{grid-template-columns:1fr;} }
   .engrow{display:grid; grid-template-columns:1.2fr 1fr 0.8fr 1fr 1.4fr 34px; gap:5px; padding:4px 12px; align-items:center;}
   .engrow input{padding:6px; font-size:12.5px;}
   .engrow .rm{background:#c62828; color:#fff; border:none; border-radius:6px; height:30px; cursor:pointer;}
@@ -268,10 +281,10 @@ const PHOTO_REQ = [
 const ATT_SLOTS = [
  {key:'위치도', label:'위치도 (지도 캡처)', target:'위치도 페이지 + 1.2.2절', img:true},
  {key:'전경사진', label:'전경사진', target:'전경사진 페이지 + 1.2.3절', img:true},
- {key:'정면사진', label:'정면사진', target:'1.2.4 부위별 사진', img:true},
- {key:'배면사진', label:'배면사진', target:'1.2.4 부위별 사진', img:true},
- {key:'좌측면사진', label:'측면사진(좌측)', target:'1.2.4 부위별 사진', img:true},
- {key:'우측면사진', label:'측면사진(우측)', target:'1.2.4 부위별 사진', img:true},
+ {key:'정면사진', label:'정면사진', target:'1.2.4 부위별 사진 + 부록-3 전경 사진', img:true},
+ {key:'배면사진', label:'배면사진', target:'1.2.4 부위별 사진 + 부록-3 전경 사진', img:true},
+ {key:'좌측면사진', label:'측면사진(좌측)', target:'1.2.4 부위별 사진 + 부록-3 전경 사진', img:true},
+ {key:'우측면사진', label:'측면사진(우측)', target:'1.2.4 부위별 사진 + 부록-3 전경 사진', img:true},
  {key:'도장', label:'날인·도장 이미지 (배경 투명 PNG 권장)', target:'제출문 날인 + 체크리스트 서명란', img:true},
  {key:'안전진단전문기관 등록증', label:'안전진단전문기관 등록증 (또는 건축물관리점검기관 등록증)', target:'보고서 앞부분 — 제출문 뒤', img:false},
  {key:'기술사사무소 개설등록증', label:'기술사사무소 개설등록증', target:'보고서 앞부분 — 제출문 뒤', img:false},
@@ -282,10 +295,10 @@ const ATT_SLOTS = [
 const APPENDIX_DEFAULT_J = [
  {title:'부록-1 과업지시서', on:true},
  {title:'부록-2 계약서', on:true},
- {title:'부록-3 현장조사 및 시험자료', on:true},
+ {title:'부록-3 현장조사 및 시험자료', on:true, kind:'field', auto:true},      /* kind 가 있는 부록은 앞에서 입력한 자료로 자동 구성 가능 */
  {title:'부록-4 사전조사자료 일체', on:true},
  {title:'부록-5 시설물관리대장 사본', on:true},
- {title:'부록-6 사전검토 보고서', on:true},
+ {title:'부록-6 사전검토 보고서', on:true, kind:'prereview', auto:true},
 ];
 const APPENDIX_DEFAULT_S = [
  {title:'부록-1 과업지시서', on:true},
@@ -317,7 +330,7 @@ function save(){
     document.getElementById('savestat').textContent = '⚠ 자동저장 불가 — JSON 저장 사용';
     setTimeout(storageWarn, 0);
   }
-  updateScore(); updateProgress();
+  updateScore(); updateProgress(); updateApxInfo();
 }
 
 /* ====== 점수/등급 계산 (매뉴얼 산식 — 서버에서도 동일하게 재계산·검증됨) ====== */
@@ -582,8 +595,55 @@ function renderAllPhotos(){ document.querySelectorAll('[id^=ph_]').forEach(el =>
 function attKeys(slotKey){
   return Object.keys(S.attNames).filter(k => k.startsWith('att:' + slotKey + ':')).sort();
 }
-async function addAtt(slotKey, file){
+/* 첨부 슬롯 통째로 옮기기·지우기 — moves: [[원래 슬롯, 새 슬롯 | null(삭제)]].
+   한 번의 IndexedDB 트랜잭션으로 처리하고, 끝난 뒤에 이름표(S.attNames)를 바꾼다 (중간에 실패해도 화면과 저장소가 어긋나지 않게) */
+function moveAttSlots(moves){
+  const plan = [];
+  moves.forEach(([from, to]) => attKeys(from).forEach(id =>
+    plan.push([id, to === null ? null : 'att:' + to + ':' + id.slice(('att:' + from + ':').length)])));
+  if (!plan.length) return Promise.resolve();
+  const apply = () => {
+    const names = {};
+    plan.forEach(([o, n]) => { if (n) names[n] = S.attNames[o]; });
+    plan.forEach(([o]) => { delete S.attNames[o]; });
+    Object.assign(S.attNames, names);
+  };
+  if (!db) { apply(); return Promise.resolve(); }
+  return new Promise(res => {
+    const tx = db.transaction('atts', 'readwrite'), st = tx.objectStore('atts');
+    const data = {}; let left = plan.length;
+    const write = () => {
+      plan.forEach(([o]) => st.delete(o));
+      plan.forEach(([o, n]) => { if (n && data[o]) st.put(data[o], n); });
+    };
+    plan.forEach(([o]) => {
+      const rq = st.get(o);
+      rq.onsuccess = () => { data[o] = rq.result; if (--left === 0) write(); };
+    });
+    tx.oncomplete = () => { apply(); res(); };
+    tx.onerror = tx.onabort = () => res();
+  });
+}
+/* 결함 사진(IndexedDB 'photos')을 첨부 슬롯으로 복사 — 이전점검 비교 사진의 '금회' 칸에 사용 */
+async function copyPhotoToAtt(pid, slotKey){
+  if (!db) return false;
+  const data = await new Promise(res => {
+    const rq = db.transaction('photos').objectStore('photos').get(pid);
+    rq.onsuccess = () => res(rq.result); rq.onerror = () => res(null);
+  });
+  if (!data) return false;
+  const id = 'att:' + slotKey + ':' + Date.now() + '_' + Math.random().toString(36).slice(2,6);
+  await new Promise(res => {
+    const tx = db.transaction('atts', 'readwrite');
+    tx.objectStore('atts').put(data, id);
+    tx.oncomplete = res; tx.onerror = tx.onabort = res;
+  });
+  S.attNames[id] = '결함사진.jpg';
+  return true;
+}
+async function addAtt(slotKey, file, single){
   if (!db) { alert('첨부 저장이 지원되지 않는 열기 방식입니다.'); return; }
+  if (single) await moveAttSlots([[slotKey, null]]);     /* 사진 1장짜리 칸: 새로 넣으면 바꿔 넣기 */
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
   let data;
   if (isPdf) {
@@ -604,11 +664,12 @@ function renderAtts(slotKey){
   const hint = zone.querySelector('.drophint');
   const keys = attKeys(slotKey);
   if (hint) hint.style.display = keys.length ? 'none' : 'block';
+  const tok = zone._tok = (zone._tok || 0) + 1;     /* 그리는 도중에 다시 그리기가 시작되면 앞의 것은 버린다 (썸네일 중복 방지) */
   const tx = db.transaction('atts').objectStore('atts');
   keys.forEach(id => {
     tx.get(id).onsuccess = e => {
       const data = e.target.result;
-      if (!data) return;
+      if (!data || zone._tok !== tok) return;
       const d = document.createElement('div'); d.className = 'att';
       if (data.startsWith('data:application/pdf')) {
         const box = document.createElement('div'); box.className = 'pdfbox'; box.textContent = 'PDF';
@@ -630,29 +691,103 @@ function renderAtts(slotKey){
 function renderAllAtts(){ (window._slotKeys || []).forEach(renderAtts); }
 function cssId(s){ return s.replace(/[^\w가-힣]/g, '_'); }
 
-function dropZone(slotKey, accept){
+function dropZone(slotKey, accept, single){
+  /* single: 사진 1장만 받는 칸 (새로 넣으면 앞의 것을 바꿔 넣음) */
   const zone = document.createElement('div'); zone.className = 'drop'; zone.id = 'drop_' + cssId(slotKey);
   const hint = document.createElement('span'); hint.className = 'drophint';
-  hint.textContent = '클릭·드래그·붙여넣기(Ctrl+V)로 ' + (accept.includes('pdf') ? '이미지/PDF' : '이미지') + ' 추가';
+  hint.textContent = '클릭·드래그·붙여넣기(Ctrl+V)로 ' + (accept.includes('pdf') ? '이미지/PDF' : '이미지') + (single ? ' 1장' : ' 추가');
   zone.appendChild(hint);
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = accept; inp.multiple = true; inp.className = 'hidden';
-  inp.onchange = async ev => { for (const f of ev.target.files) await addAtt(slotKey, f); inp.value = ''; };
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = accept; inp.multiple = !single; inp.className = 'hidden';
+  inp.onchange = async ev => { for (const f of ev.target.files) await addAtt(slotKey, f, single); inp.value = ''; };
   zone.appendChild(inp);
   zone.onclick = () => inp.click();
   zone.ondragover = e => { e.preventDefault(); zone.classList.add('over'); };
   zone.ondragleave = () => zone.classList.remove('over');
   zone.ondrop = async e => {
     e.preventDefault(); zone.classList.remove('over');
-    for (const f of e.dataTransfer.files) await addAtt(slotKey, f);
+    for (const f of e.dataTransfer.files) await addAtt(slotKey, f, single);
   };
   zone.tabIndex = 0;
   zone.onpaste = async e => {
     for (const it of e.clipboardData.items) {
       const f = it.getAsFile && it.getAsFile();
-      if (f) await addAtt(slotKey, f);
+      if (f) await addAtt(slotKey, f, single);
     }
   };
   return zone;
+}
+
+/* ====== 부록 자동 구성·이전점검 비교 사진 (사무실용) ====== */
+function newId(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+/* 용역명에서 (전차, 금회) 점검 시기 이름 — '2026년 상반기 …' → ['2025 하반기', '2026 상반기']
+   (서버 server.py 의 term_labels 와 같은 규칙 — 함께 고칠 것) */
+function termLabels(){
+  const m = /(20\d\d)\s*년?\s*(상반기|하반기)/.exec(S.meta.yongyeok || '');
+  if (!m) return ['전차점검', '금회점검'];
+  const y = +m[1];
+  return [m[2] === '상반기' ? (y - 1) + ' 하반기' : y + ' 상반기', y + ' ' + m[2]];
+}
+function defCaption(df){ return [df.area, df.floor, df.content].map(s => (s || '').trim()).filter(Boolean).join(' '); }
+/* 비교사진 한 쌍의 '금회' 칸을 결함 #di 의 첫 사진·설명으로 채운다 */
+async function cmpFromDefect(pair, di){
+  const df = S.defects[di];
+  if (!df) return;
+  if (!pair.cap || pair.auto) { pair.cap = defCaption(df); pair.auto = true; }
+  const pid = photoKeys('def' + di)[0];
+  if (pid) {
+    await moveAttSlots([['cmp:' + pair.id + ':cur', null]]);
+    await copyPhotoToAtt(pid, 'cmp:' + pair.id + ':cur');
+  }
+}
+/* 저장돼 있던 부록 목록에 자동 구성 종류를 붙인다 (이전 버전에서 만든 자료용) —
+   이미 파일을 붙여 둔 부록은 [파일 첨부] 그대로, 비어 있으면 [자동 구성] */
+function migrateAppendix(){
+  const ap = S.appendix;
+  if (!ap || ap._v === 2) return;
+  if (ap._mode !== 'siltae') ap.list.forEach((slot, i) => {
+    if (slot.kind) return;
+    const kind = /현장조사 및 시험자료/.test(slot.title) ? 'field' : /사전검토/.test(slot.title) ? 'prereview' : null;
+    if (kind) { slot.kind = kind; slot.auto = attKeys('appendix:' + i).length === 0; }
+  });
+  ap._v = 2;
+}
+/* 자동 구성 부록에 무엇이 들어가는지 요약 (입력이 바뀔 때마다 save() 에서 갱신) */
+function apxInfoHTML(kind){
+  const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  const warn = t => '<span class="warn">' + t + '</span>';
+  if (kind === 'field') {
+    const faces = [['정면사진','정면'],['배면사진','배면'],['좌측면사진','좌측면'],['우측면사진','우측면']];
+    const miss = faces.filter(f => !attKeys(f[0]).length).map(f => f[1]);
+    const nExtra = (S.views || []).filter(v => attKeys('view:' + v.id).length).length;
+    const nDefPh = S.defects.reduce((n, _, i) => n + photoKeys('def' + i).length, 0);
+    const pairs = (S.compare && S.compare.list) || [];
+    const eq = (S.equip || []).map((e, i) => [e, i]).filter(x => x[0].name || x[0].model || x[0].use);
+    const nEqPh = eq.filter(x => attKeys('equip:' + x[1]).length).length;
+    return '<b>앞에서 입력한 자료로 자동 구성됩니다</b> (여기에 다시 넣지 않아도 됩니다)<br>' +
+      '· 전경 사진 — 정면·배면·좌측면·우측면 (위 첨부 슬롯)' + (miss.length ? ' ' + warn('미입력: ' + miss.join('·')) : ' 4면 입력됨') +
+        (nExtra ? ' + 추가 ' + nExtra + '장' : '') + '<br>' +
+      '· 균열 및 손상상태 현황 — ' + (S.defects.length ? '결함 ' + S.defects.length + '건 · 사진 ' + nDefPh + '장 (3. 결함 기록, 2.2.5절과 같은 사진)' : '결함 기록이 없으면 이 구간은 빠집니다') + '<br>' +
+      '· 이전점검 비교 사진 — ' + (pairs.length ? pairs.length + '쌍 (3-1절)' : '3-1절에 넣은 쌍이 없으면 이 구간은 빠집니다') + '<br>' +
+      '· 사용장비 및 기기사진 — 장비 ' + eq.length + '종 · 사진 ' + nEqPh + '장 (0-3절)';
+  }
+  const m = S.meta, need = [];
+  if (!m.yongyeok) need.push('용역명'); if (!m.facility) need.push('시설물명'); if (!m.location) need.push('시설물 위치');
+  const docs = ['준공도서','시방서','구조계산서','지질조사서','실측도면'];
+  const nDoc = docs.filter(k => m['doc_' + k]).length;
+  const mg = (S.detail && S.detail.mgmt) || {};
+  const nMg = Object.keys(mg).filter(k => mg[k]).length;
+  return '<b>앞에서 입력한 내용으로 자동 작성됩니다</b> (3쪽 — 붙여 넣을 파일이 필요 없습니다)<br>' +
+    '· 1. 과업명 / 3. 과업의 범위 — ' + (need.length ? warn('미입력: ' + need.join('·') + ' (0. 기본정보)') : esc(m.yongyeok) + ' / ' + esc(m.facility)) + '<br>' +
+    '· 4.1 설계도서 보유 현황 — 유·무 ' + (nDoc < docs.length ? warn(nDoc + '/' + docs.length + ' 선택 (0. 기본정보 — 자료 확보 여부)') : '5/5 선택됨') +
+      ((S.detail && S.detail.docsEtc) ? ' + 기타 설계도서 특이사항' : '') + '<br>' +
+    '· 4.1 유지관리 계획·관리대장 — ' + (nMg < 6 ? warn(nMg + '/6 선택 (0-2절)') : '6/6 선택됨') + '<br>' +
+    '· 2. 배경 및 목적 · 3.3 과업범위 표 · 4.2 현장조사 항목 — 표준 문구 (입력 불필요)';
+}
+function updateApxInfo(){
+  document.querySelectorAll('.apxinfo[data-kind]').forEach(el => { el.innerHTML = apxInfoHTML(el.dataset.kind); });
+  const c = document.getElementById('cnt_cmp');
+  const nc = (S.compare && S.compare.list && S.compare.list.length) || 0;
+  if (c) c.textContent = nc ? nc + '쌍' : '';
 }
 
 /* ====== 화면 구성 ====== */
@@ -874,7 +1009,7 @@ function build(){
            {name:'보고서 작성', days:10, start:30}, {name:'성과품 제본 및 제출', days:5, start:40}])};
     }
     const s03 = section('0-3. 사용장비·과업수행 일정', 'equip', '보고서 1.1.3절 — 장비 사진 삽입 + 공정일정표(간트차트) 자동 생성');
-    const shE = document.createElement('div'); shE.className = 'subhead'; shE.textContent = '사용장비 및 기기 (사진을 넣으면 보고서 표에 삽입됩니다)';
+    const shE = document.createElement('div'); shE.className = 'subhead'; shE.textContent = '사용장비 및 기기 (사진을 넣으면 1.1.3절 표와 부록-3 「사용장비 및 기기사진」에 함께 들어갑니다)';
     s03.appendChild(shE);
     S.equip.forEach((eq, i) => {
       const key = 'equip:' + i;
@@ -893,7 +1028,13 @@ function build(){
       hd.appendChild(mk('use', '용도', 2));
       const rm = document.createElement('button'); rm.textContent = '×';
       rm.style.cssText = 'background:#c62828;color:#fff;border:none;border-radius:6px;width:26px;height:28px;cursor:pointer;';
-      rm.onclick = () => { S.equip.splice(i, 1); save(); build(); };
+      rm.onclick = async () => {
+        /* 장비 사진은 행 번호로 묶여 있으므로, 지운 행의 사진을 지우고 뒤 행의 사진을 한 칸씩 당긴다 */
+        const moves = [['equip:' + i, null]];
+        for (let k = i + 1; k < S.equip.length; k++) moves.push(['equip:' + k, 'equip:' + (k - 1)]);
+        await moveAttSlots(moves);
+        S.equip.splice(i, 1); save(); build();
+      };
       hd.appendChild(rm);
       box.appendChild(hd);
       box.appendChild(dropZone(key, 'image/*'));
@@ -984,6 +1125,95 @@ function build(){
   M.appendChild(s3);
   renderDefects();
 
+  /* 3-1. (사무실용·정기안전점검) 이전점검 비교 사진 — 부록-3 '이전점검 비교 사진' 에 자동 삽입 */
+  if (isOffice && !isSiltae) {
+    if (!S.compare || !Array.isArray(S.compare.list)) S.compare = {prev:'', cur:'', list:[]};
+    const CL = S.compare.list, tl = termLabels();
+    const sc = section('3-1. 이전점검 비교 사진 (전차 ↔ 금회)', 'cmp',
+                       '같은 위치의 전차·금회 사진 한 쌍씩 — 부록-3 「이전점검 비교 사진」에 한 쪽 3쌍씩 자동 삽입');
+    const ci = document.createElement('div'); ci.className = 'item'; ci.style.cssText = 'font-size:12.5px;color:#555;';
+    ci.textContent = '전차 보고서의 사진과 이번 점검 사진을 같은 위치끼리 짝지어 넣습니다. 금회 사진은 [결함에서 가져오기]로 3. 결함 기록의 사진·설명을 그대로 쓸 수 있습니다. 순서는 ▲▼ 로 바꾸고, 【사진N】 번호는 위에서부터 자동으로 붙습니다.';
+    sc.appendChild(ci);
+    const lr = document.createElement('div'); lr.className = 'grid2'; lr.style.padding = '8px 12px 0';
+    [['prev', '전차 점검 시기 (표 머리글 — 비우면 용역명에서 자동)', tl[0]],
+     ['cur', '금회 점검 시기 (표 머리글 — 비우면 용역명에서 자동)', tl[1]]].forEach(([k, lab, ph]) => {
+      const f = document.createElement('div'); f.className = 'field';
+      const l = document.createElement('label'); l.textContent = lab;
+      const inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = ph; inp.value = S.compare[k] || '';
+      inp.oninput = () => { S.compare[k] = inp.value; save(); };
+      inp.onchange = () => build();          /* 아래 칸 이름(전차·금회)에 반영 */
+      f.appendChild(l); f.appendChild(inp); lr.appendChild(f);
+    });
+    sc.appendChild(lr);
+    const prevL = (S.compare.prev || '').trim() || tl[0], curL = (S.compare.cur || '').trim() || tl[1];
+    CL.forEach((pair, i) => {
+      const kp = 'cmp:' + pair.id + ':prev', kc = 'cmp:' + pair.id + ':cur';
+      window._slotKeys.push(kp, kc);
+      const box = document.createElement('div'); box.className = 'slot';
+      const hd = document.createElement('div'); hd.className = 'shead';
+      const no = document.createElement('span'); no.className = 'cno'; no.textContent = '【사진' + (i + 1) + '】';
+      const cap = document.createElement('input'); cap.type = 'text'; cap.placeholder = '위치·손상내용 (예: 1동 정면 외벽 수직균열)';
+      cap.style.cssText = 'flex:1;min-width:0;font-size:12.5px;padding:5px;';
+      cap.value = pair.cap || '';
+      cap.oninput = () => { pair.cap = cap.value; pair.auto = false; save(); };
+      hd.appendChild(no); hd.appendChild(cap);
+      if (S.defects.length) {
+        const sel = document.createElement('select'); sel.title = '금회 사진과 설명을 3. 결함 기록에서 가져옵니다';
+        const o0 = document.createElement('option'); o0.value = ''; o0.textContent = '결함에서 가져오기…'; sel.appendChild(o0);
+        S.defects.forEach((df, di) => {
+          const o = document.createElement('option'); o.value = di;
+          o.textContent = '#' + (di + 1) + ' ' + (defCaption(df) || '(내용 없음)') + (photoKeys('def' + di).length ? '' : ' — 사진 없음');
+          sel.appendChild(o);
+        });
+        sel.onchange = async () => { if (sel.value === '') return; await cmpFromDefect(pair, +sel.value); save(); build(); };
+        hd.appendChild(sel);
+      }
+      const up = document.createElement('button'); up.className = 'mvb'; up.textContent = '▲'; up.title = '앞 번호로'; up.disabled = i === 0;
+      up.onclick = () => { CL.splice(i - 1, 0, CL.splice(i, 1)[0]); save(); build(); };
+      const dn = document.createElement('button'); dn.className = 'mvb'; dn.textContent = '▼'; dn.title = '뒷 번호로'; dn.disabled = i === CL.length - 1;
+      dn.onclick = () => { CL.splice(i + 1, 0, CL.splice(i, 1)[0]); save(); build(); };
+      const rm = document.createElement('button'); rm.className = 'rmb'; rm.textContent = '삭제';
+      rm.onclick = async () => {
+        if (!confirm('비교사진 【사진' + (i + 1) + '】 을 삭제할까요?')) return;
+        await moveAttSlots([[kp, null], [kc, null]]);
+        CL.splice(i, 1); save(); build();
+      };
+      hd.appendChild(up); hd.appendChild(dn); hd.appendChild(rm);
+      box.appendChild(hd);
+      const g = document.createElement('div'); g.className = 'cmpgrid';
+      [[kp, '전차 (' + prevL + ')'], [kc, '금회 (' + curL + ')']].forEach(([k, lab]) => {
+        const col = document.createElement('div');
+        const l = document.createElement('div'); l.className = 'cmplab'; l.textContent = lab;
+        col.appendChild(l); col.appendChild(dropZone(k, 'image/*', true));
+        g.appendChild(col);
+      });
+      box.appendChild(g);
+      sc.appendChild(box);
+    });
+    const addC = document.createElement('span'); addC.className = 'addbtn'; addC.textContent = '＋ 비교사진 추가';
+    addC.onclick = () => { CL.push({id: newId(), cap: ''}); save(); build(); };
+    sc.appendChild(addC);
+    if (S.defects.length) {
+      const all = document.createElement('span'); all.className = 'addbtn'; all.style.marginLeft = '0';
+      all.textContent = '결함 사진 모두 가져오기 (결함마다 한 쌍 — 금회 사진·설명 자동, 전차 사진만 넣으면 됨)';
+      all.onclick = async () => {
+        const have = {}; CL.forEach(p => { have[p.cap || ''] = 1; });
+        let n = 0;
+        for (let di = 0; di < S.defects.length; di++) {
+          const c = defCaption(S.defects[di]);
+          if (!photoKeys('def' + di).length || have[c]) continue;      /* 사진 없는 결함·이미 가져온 결함은 건너뜀 */
+          const pair = {id: newId(), cap: ''};
+          await cmpFromDefect(pair, di);
+          CL.push(pair); have[c] = 1; n++;
+        }
+        save(); build();
+        if (!n) alert('새로 가져올 결함 사진이 없습니다.\n(사진이 있는 결함만, 이미 가져온 결함은 빼고 가져옵니다)');
+      };
+      sc.appendChild(all);
+    }
+    M.appendChild(sc);
+  }
+
   /* 4. 필수 사진 체크 (현장용) */
   const s4 = section('4. 필수 사진 체크', 'phr', '누락 방지용');
   PHOTO_REQ.forEach((p, i) => {
@@ -1053,8 +1283,9 @@ function build(){
     const ap = document.createElement('div'); ap.className = 'subhead'; ap.textContent = '부록 원본 (보고서 순서대로 삽입 — 체크한 항목만 포함)';
     s6.appendChild(ap);
     if (!S.appendix || S.appendix._mode !== S.mode) {
-      S.appendix = {_mode: S.mode, list: JSON.parse(JSON.stringify(isSiltae ? APPENDIX_DEFAULT_S : APPENDIX_DEFAULT_J))};
+      S.appendix = {_mode: S.mode, _v: 2, list: JSON.parse(JSON.stringify(isSiltae ? APPENDIX_DEFAULT_S : APPENDIX_DEFAULT_J))};
     }
+    migrateAppendix();
     S.appendix.list.forEach((slot, i) => {
       const key = 'appendix:' + i;
       window._slotKeys.push(key);
@@ -1071,7 +1302,51 @@ function build(){
       dn.onclick = () => { if (i < S.appendix.list.length-1) { S.appendix.list.splice(i+1, 0, S.appendix.list.splice(i,1)[0]); swapAttSlots(i, i+1); save(); build(); } };
       hd.appendChild(cb); hd.appendChild(ti); hd.appendChild(up); hd.appendChild(dn);
       box.appendChild(hd);
-      box.appendChild(dropZone(key, 'image/*,application/pdf'));
+      if (slot.kind) {
+        /* 자동 구성할 수 있는 부록 (부록-3 현장조사 및 시험자료·부록-6 사전검토 보고서): 자동 구성 / 파일 첨부 선택 */
+        const mr = document.createElement('div'); mr.className = 'apxmode';
+        [[true, '자동 구성 (앞에서 입력한 자료 사용)'], [false, '파일 첨부 (스캔·PDF 붙여넣기)']].forEach(([v, lab]) => {
+          const c = document.createElement('span'); c.className = 'chip' + (!!slot.auto === v ? ' sel' : '');
+          c.textContent = lab;
+          c.onclick = () => { slot.auto = v; save(); build(); };
+          mr.appendChild(c);
+        });
+        box.appendChild(mr);
+      }
+      if (slot.kind && slot.auto) {
+        const info = document.createElement('div'); info.className = 'apxinfo'; info.dataset.kind = slot.kind;
+        info.innerHTML = apxInfoHTML(slot.kind);
+        box.appendChild(info);
+        if (slot.kind === 'field') {
+          /* 전경 사진 추가분 (4면 외 — 옥상·실내 전경, 동별 전경 등) */
+          if (!Array.isArray(S.views)) S.views = [];
+          const vs = document.createElement('div'); vs.className = 'apxsub';
+          vs.textContent = '전경 사진 추가 (선택) — 정면·배면·좌측면·우측면 뒤에 이어서 들어갑니다';
+          box.appendChild(vs);
+          S.views.forEach((v, vi) => {
+            const vk = 'view:' + v.id;
+            window._slotKeys.push(vk);
+            const row = document.createElement('div'); row.className = 'shead'; row.style.cssText = 'background:none;border:none;padding:6px 10px 0;';
+            const cap = document.createElement('input'); cap.type = 'text'; cap.placeholder = '사진 설명 (예: 옥상층 전경)';
+            cap.style.cssText = 'flex:1;min-width:0;font-size:12.5px;padding:5px;'; cap.value = v.cap || '';
+            cap.oninput = () => { v.cap = cap.value; save(); };
+            const vu = document.createElement('button'); vu.className = 'mvb'; vu.textContent = '▲'; vu.disabled = vi === 0;
+            vu.onclick = () => { S.views.splice(vi - 1, 0, S.views.splice(vi, 1)[0]); save(); build(); };
+            const vd = document.createElement('button'); vd.className = 'mvb'; vd.textContent = '▼'; vd.disabled = vi === S.views.length - 1;
+            vd.onclick = () => { S.views.splice(vi + 1, 0, S.views.splice(vi, 1)[0]); save(); build(); };
+            const vr = document.createElement('button'); vr.className = 'rmb'; vr.textContent = '삭제';
+            vr.onclick = async () => { await moveAttSlots([[vk, null]]); S.views.splice(vi, 1); save(); build(); };
+            row.appendChild(cap); row.appendChild(vu); row.appendChild(vd); row.appendChild(vr);
+            box.appendChild(row);
+            box.appendChild(dropZone(vk, 'image/*', true));
+          });
+          const av = document.createElement('span'); av.className = 'addbtn'; av.style.margin = '8px 10px 10px'; av.textContent = '＋ 전경 사진 추가';
+          av.onclick = () => { S.views.push({id: newId(), cap: ''}); save(); build(); };
+          box.appendChild(av);
+        }
+      } else {
+        box.appendChild(dropZone(key, 'image/*,application/pdf'));
+      }
       s6.appendChild(box);
     });
     s6.appendChild(attDirRow());
@@ -1092,7 +1367,7 @@ function build(){
   M.appendChild(note);
 
   M.querySelectorAll('details[id]').forEach(d => { if (d.id in _open) d.open = _open[d.id]; });
-  updateScore(); updateProgress(); renderAllPhotos(); renderAllAtts();
+  updateScore(); updateProgress(); updateApxInfo(); renderAllPhotos(); renderAllAtts();
   window.scrollTo(0, _scrollY);
 }
 
@@ -1690,13 +1965,15 @@ async function exportJSON(){
 }
 function applyImported(data){
   if (!data || typeof data !== 'object' || !data.state || typeof data.state !== 'object') throw new Error('점검 데이터 형식이 아닙니다');
-  const keep = {engineers:S.engineers, appendix:S.appendix, attNames:S.attNames};
+  const keep = {engineers:S.engineers, appendix:S.appendix, attNames:S.attNames, compare:S.compare, views:S.views};
   S = Object.assign({mode:'jeonggi', meta:{}, ans:{}, opinion:{}, defects:[], prep:{}, phreq:{}, sum:{}, cap:{},
                      engineers:null, appendix:null, attNames:{}}, data.state);
   /* 사무실에서 현장 JSON을 불러올 때: 사무실에서 이미 입력한 명단·첨부는 유지 */
   if (APP_MODE === 'office') {
     if (!S.engineers && keep.engineers) S.engineers = keep.engineers;
     if (!S.appendix && keep.appendix) S.appendix = keep.appendix;
+    if (!S.compare && keep.compare) S.compare = keep.compare;
+    if (!S.views && keep.views) S.views = keep.views;
     if (Object.keys(S.attNames || {}).length === 0) S.attNames = keep.attNames || {};
   }
   if (db && data.photos) {
@@ -1723,8 +2000,9 @@ async function loadFromFolder(){
     const res = await fetch('/scan_attachments');
     if (!res.ok) throw new Error(await res.text());
     const found = await res.json();   /* {슬롯명: [파일명...]} */
-    const slotNames = window._slotKeys.map(k => k.startsWith('appendix:') ? (S.appendix.list[+k.split(':')[1]] || {}).title : k);
-    let loaded = 0, msg = [];
+    const slotNames = window._slotKeys.map(k => k.startsWith('appendix:') ? (S.appendix.list[+k.split(':')[1]] || {}).title
+                                              : /^(cmp|view):/.test(k) ? null : k);      /* 비교사진·추가 전경 칸은 폴더 매칭 대상 아님 */
+    let loaded = 0, msg = [], switched = false;
     for (const [folder, files] of Object.entries(found)) {
       /* 폴더명이 슬롯명(또는 부록 제목)과 일치하면 매칭 */
       let slotKey = null;
@@ -1738,8 +2016,14 @@ async function loadFromFolder(){
         await addAtt(slotKey, new File([blob], fn, {type: blob.type}));
         loaded++;
       }
-      msg.push(`'${folder}' → ${files.length}건`);
+      /* 자동 구성으로 둔 부록에 폴더 파일이 들어오면 [파일 첨부]로 바꾼다 (넣은 파일이 보고서에 쓰이도록) */
+      const apSlot = slotKey.startsWith('appendix:') ? S.appendix.list[+slotKey.split(':')[1]] : null;
+      if (apSlot && apSlot.kind && apSlot.auto && files.length) {
+        apSlot.auto = false; switched = true;
+        msg.push(`'${folder}' → ${files.length}건 (자동 구성 → 파일 첨부로 바꿈)`);
+      } else msg.push(`'${folder}' → ${files.length}건`);
     }
+    if (switched) { save(); build(); }
     alert('폴더 불러오기 완료 (' + loaded + '건)\n' + msg.join('\n'));
   } catch(e) {
     alert('폴더 불러오기 실패: ' + e.message + '\n로컬 서버 실행 중인지 확인하세요.');
