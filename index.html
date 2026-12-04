@@ -2058,9 +2058,15 @@ async function collectStore(store, keys){
   })));
   return out;
 }
+/* 시설물별 첨부 사진(위치도·전경·4면, 추가 전경, 이전점검 비교 사진)의 저장소 키 — JSON 저장에 함께 넣는 것.
+   회사 공통 첨부(도장·등록증·장비 사진)와 부록 원본(PDF 등 큰 파일)은 넣지 않는다 (그 PC 에 계속 남는 자료) */
+function attSlotOf(id){ return String(id).split(':').slice(1, -1).join(':'); }
+function isFacilitySlot(slot){ return FACILITY_ATT_SLOTS.includes(slot) || /^(view|cmp):/.test(slot); }
+function facilityAttKeys(){ return Object.keys(S.attNames || {}).filter(k => isFacilitySlot(attSlotOf(k))); }
 async function exportJSON(){
   const photos = await collectStore('photos', Object.keys(S.cap));
-  const blob = new Blob([JSON.stringify({state:S, photos, app:APP_MODE}, null, 1)], {type:'application/json'});
+  const atts = await collectStore('atts', facilityAttKeys());
+  const blob = new Blob([JSON.stringify({state:S, photos, atts, app:APP_MODE}, null, 1)], {type:'application/json'});
   const nm = facilityFolder() + '_' + (S.mode === 'siltae' ? '실태조사' : '정기안전점검') + '_' + new Date().toISOString().slice(0,10);
   await saveBlob(nm + '.json', blob, facilityFolder());
 }
@@ -2070,7 +2076,7 @@ async function exportJSON(){
      - 같은 시설물(또는 한쪽 시설물명이 비어 있음): 기본정보 빈칸·자료수집 상세·비교사진·추가 전경까지 유지
      - 다른 시설물: 용역 정보·기술자 명단·장비·일정·부록 구성·회사 첨부(도장·등록증)는 유지하고,
        앞 시설물의 시설물별 자료(위치도·전경·4면 사진, 추가 전경, 비교사진, 자료수집 상세)는 비운다 (확인 창) */
-let _importNote = '';
+let _importNote = '', _importAtts = 0;
 function facName(s){ return String(s || '').replace(/\s+/g, ''); }
 async function applyImported(data){
   if (!data || typeof data !== 'object' || !data.state || typeof data.state !== 'object') throw new Error('점검 데이터 형식이 아닙니다');
@@ -2079,11 +2085,22 @@ async function applyImported(data){
   const curMeta = cur.meta || {}, incMeta = (inc.meta && typeof inc.meta === 'object') ? inc.meta : {};
   const a = facName(curMeta.facility), b = facName(incMeta.facility);
   const facChange = office && !!a && !!b && a !== b;
+  /* 이 PC 에서 내보낸 자료를 현장용에서 저장해 온 파일이고, 그 파일이 사무실을 떠난 뒤에 사무실 화면을 고쳤다면
+     사무실에서만 고칠 수 있는 내용은 화면 것이 최신이다 (현장용에는 그 입력 칸이 없으므로 파일 쪽은 예전 값) */
+  const keepOffice = office && !facChange && data.app === 'field' && !!OFFICE_ID && inc._oid === OFFICE_ID
+                     && !!inc._ot && !!cur._ot && cur._ot > inc._ot;
+  /* 파일에 든 시설물별 첨부 사진 (형식이 맞는 것만) */
+  const fileAtts = {};
+  if (data.atts && typeof data.atts === 'object') Object.keys(data.atts).forEach(k => {
+    if (/^att:/.test(k) && typeof data.atts[k] === 'string' && isFacilitySlot(attSlotOf(k))) fileAtts[k] = data.atts[k];
+  });
+  _importAtts = 0;
   if (facChange) {
     if (!confirm('다른 시설물의 자료입니다.' + NL + '  지금 화면: ' + curMeta.facility + NL + '  불러올 파일: ' + incMeta.facility + NL + NL
         + '[확인] 불러올 시설물로 바꿉니다.' + NL
         + ' · 그대로 두는 것: 용역 정보, 기술자 명단, 사용장비·일정, 도장·등록증, 부록 구성과 부록에 붙인 파일' + NL
         + ' · 비우는 것(앞 시설물 자료): 위치도·전경·정면·배면·측면 사진, 추가 전경, 이전점검 비교 사진, 자료수집 상세(0-2절)' + NL
+        + '   ※ 앞 시설물을 다시 쓸 일이 있으면 먼저 [취소] 후 [JSON 저장] 하세요 (이 사진들과 입력 내용이 그 파일에 함께 저장됩니다).' + NL
         + '   ※ 부록에 붙인 시설물별 파일(사전조사자료·시설물관리대장 등)은 직접 바꿔 넣으세요.' + NL + NL
         + '[취소] 불러오지 않습니다. (같은 시설물인데 이름만 다르게 적혔다면 시설물명을 맞춘 뒤 다시 불러오세요)')) return false;
     /* 앞 시설물의 시설물별 첨부 비우기 (S 가 아직 앞 시설물일 때) */
@@ -2092,6 +2109,23 @@ async function applyImported(data){
     ((cur.compare && cur.compare.list) || []).forEach(pr => { moves.push(['cmp:' + pr.id + ':prev', null]); moves.push(['cmp:' + pr.id + ':cur', null]); });
     await moveAttSlots(moves);
   }
+  /* 첨부 사진 복원 (S 가 아직 화면 내용일 때 — moveAttSlots 가 화면 이름표를 고친다)
+     현장용: 이 기기의 첨부는 파일에서 받아 다시 실어 보내는 것뿐이므로 통째로 바꾼다.
+     사무실용: 화면이 더 최신(keepOffice)이면 이 PC 의 첨부가 기준이므로 파일 것은 받지 않는다.
+               그 밖에는 파일에 사진이 든 칸만 파일 것으로 바꾼다 (파일에 없는 칸은 화면 것 그대로). */
+  if (db && (!office || !keepOffice)) {
+    const keys = Object.keys(fileAtts);
+    if (office && keys.length) await moveAttSlots([...new Set(keys.map(attSlotOf))].map(sl => [sl, null]));
+    if (!office || keys.length) await new Promise(res => {
+      let tx;
+      try { tx = db.transaction('atts', 'readwrite'); } catch(e) { return res(); }
+      const st = tx.objectStore('atts');
+      if (!office) st.clear();
+      keys.forEach(k => st.put(fileAtts[k], k));
+      tx.oncomplete = () => { _importAtts = keys.length; res(); };
+      tx.onerror = tx.onabort = res;
+    });
+  }
   S = Object.assign({mode:'jeonggi', meta:{}, ans:{}, opinion:{}, defects:[], prep:{}, phreq:{}, sum:{}, cap:{},
                      engineers:null, appendix:null, attNames:{}}, inc);
   if (!S.meta || typeof S.meta !== 'object') S.meta = {};
@@ -2099,10 +2133,6 @@ async function applyImported(data){
   if (!S.cap || typeof S.cap !== 'object') S.cap = {};
   if (office) {
     const blank = v => v === undefined || v === null || v === '';
-    /* 이 PC 에서 내보낸 자료를 현장용에서 저장해 온 파일이고, 그 파일이 사무실을 떠난 뒤에 사무실 화면을 고쳤다면
-       사무실에서만 고칠 수 있는 내용은 화면 것이 최신이다 (현장용에는 그 입력 칸이 없으므로 파일 쪽은 예전 값) */
-    const keepOffice = !facChange && data.app === 'field' && !!OFFICE_ID && inc._oid === OFFICE_ID
-                       && !!inc._ot && !!cur._ot && cur._ot > inc._ot;
     const OFFICE_KEYS = ['engineers', 'appendix', 'equip', 'sched'];           /* 회사·용역 공통 */
     const FAC_OFFICE_KEYS = ['detail', 'compare', 'views'];                     /* 시설물별 (사무실 입력) */
     OFFICE_KEYS.forEach(k => { if (cur[k] && (keepOffice || !S[k])) S[k] = cur[k]; });
@@ -2113,8 +2143,10 @@ async function applyImported(data){
       if (blank(curMeta[k])) return;
       if (blank(S.meta[k]) || (keepOffice && jobKeys.includes(k))) S.meta[k] = curMeta[k];
     });
-    /* 첨부 이름표: 첨부 파일은 이 PC 에만 있다(JSON 에는 들어가지 않음) → 화면 것 + 파일에 적힌 것 중 이 PC 에 실제로 있는 것만 */
+    /* 첨부 이름표: 회사 공통 첨부(도장·등록증·장비 사진·부록 원본)는 이 PC 에만 있다(JSON 에는 시설물별 사진만 들어감)
+       → 화면 것 + 파일에 적힌 것 중 이 PC 에 실제로 있는 것만 (파일에서 방금 받은 시설물 사진 포함) */
     const names = Object.assign({}, inc.attNames || {}, cur.attNames || {});
+    if (_importAtts) Object.keys(fileAtts).forEach(k => { if (!(k in names)) names[k] = '첨부사진.jpg'; });
     const have = await new Promise(res => {
       if (!db) return res(null);
       try { const rq = db.transaction('atts').objectStore('atts').getAllKeys(); rq.onsuccess = () => res(new Set(rq.result)); rq.onerror = () => res(null); }
@@ -2122,6 +2154,12 @@ async function applyImported(data){
     });
     S.attNames = {};
     Object.keys(names).forEach(k => { if (!have || have.has(k)) S.attNames[k] = names[k]; });
+    /* 비교사진·추가 전경 목록에 없는 칸의 첨부는 지운다 (목록이 바뀌어 주인이 없어진 사진) */
+    const live = new Set();
+    ((S.compare && S.compare.list) || []).forEach(pr => { live.add('cmp:' + pr.id + ':prev'); live.add('cmp:' + pr.id + ':cur'); });
+    (Array.isArray(S.views) ? S.views : []).forEach(v => live.add('view:' + v.id));
+    const dead = [...new Set(Object.keys(S.attNames).map(attSlotOf).filter(sl => /^(view|cmp):/.test(sl) && !live.has(sl)))];
+    if (dead.length) await moveAttSlots(dead.map(sl => [sl, null]));
     _importNote = keepOffice ? '· 파일을 현장에 보낸 뒤 사무실에서 고친 용역 정보·명단·자료수집 상세·장비·부록·비교사진은 화면 것을 유지했습니다' : '';
   }
   if (db && data.photos) {
@@ -2160,6 +2198,7 @@ function importSummary(){
     if (miss.length) t += NL + '· 전경 사진 없음: ' + miss.join('·') + ' (6절 첨부 칸에 넣으세요)';
     const need = ['yongyeok','client','facility','location'].filter(k => !S.meta[k]);
     if (need.length) t += NL + '· 기본정보(용역명·관리주체 등)에 빈칸이 있습니다 — 0절 확인';
+    if (_importAtts) t += NL + '· 파일에 든 첨부 사진 ' + _importAtts + '장(위치도·전경·비교사진 등)을 가져왔습니다';
     if (_importNote) t += NL + _importNote;
   }
   return t;
