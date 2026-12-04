@@ -346,7 +346,18 @@ try {
   rq.onerror = () => setTimeout(storageWarn, 0);        /* 개인정보 보호 브라우징·앱 내장 뷰어 등: 사진·첨부 저장 불가 */
 } catch(e){ setTimeout(storageWarn, 0); }
 
+/* 사무실 화면에서 사용자가 마지막으로 고친 시각 S._ot 와 그 PC(브라우저) 표시 S._oid —
+   현장에 보냈다가 돌아온 파일을 불러올 때, 그 사이 사무실에서 고친 내용(용역 정보·명단·자료수집 상세 등)을
+   예전 값으로 되돌리지 않기 위한 기준. 현장용에서는 바꾸지 않으므로 파일에는 '사무실에서 내보낼 때의 값'이 그대로 실려 돌아온다. */
+let OFFICE_ID = '';
+try {
+  OFFICE_ID = localStorage.getItem('chk3_office_id') || '';
+  if (!OFFICE_ID) { OFFICE_ID = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem('chk3_office_id', OFFICE_ID); }
+} catch(e) {}
+let _touched = false;
+['input', 'change', 'click', 'drop', 'paste'].forEach(t => document.addEventListener(t, () => { _touched = true; }, true));
 function save(){
+  if (APP_MODE === 'office' && _touched) { S._ot = Date.now(); S._oid = OFFICE_ID; }
   try {
     localStorage.setItem(LS_KEY, JSON.stringify(S));
     document.getElementById('savestat').textContent = '자동저장 ' + new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
@@ -1758,7 +1769,7 @@ function readyModal(name, blob, file){
   const canCopy = name.slice(-5).toLowerCase() === '.json' && (!!ENV_PROBLEM || !file);
   let copyTxt = null, nPhoto = 0;
   if (canCopy) blob.text().then(t => {
-    try { const d = JSON.parse(t); nPhoto = Object.keys(d.photos || {}).length; copyTxt = stateText(d.state); }
+    try { const d = JSON.parse(t); nPhoto = Object.keys(d.photos || {}).length; copyTxt = stateText(d.state, d.app); }
     catch(e) { copyTxt = t; }
   }).catch(() => {});
   m.innerHTML = '<div class="rdbox"><p><b>파일 준비 완료</b><br><span class="rdname"></span></p>'
@@ -1799,9 +1810,9 @@ function readyModal(name, blob, file){
   document.body.appendChild(m);
 }
 /* 점검 내용을 글자로 (사진 제외 — 사진 설명 목록도 비움) */
-function stateText(st){
+function stateText(st, app){
   const c = JSON.parse(JSON.stringify(st || S)); c.cap = {};
-  return JSON.stringify({state: c, photos: {}});
+  return JSON.stringify({state: c, photos: {}, app: app || APP_MODE});
 }
 function pasteImportModal(){
   const old = document.querySelector('.rdmodal'); if (old) old.remove();
@@ -2049,7 +2060,7 @@ async function collectStore(store, keys){
 }
 async function exportJSON(){
   const photos = await collectStore('photos', Object.keys(S.cap));
-  const blob = new Blob([JSON.stringify({state:S, photos}, null, 1)], {type:'application/json'});
+  const blob = new Blob([JSON.stringify({state:S, photos, app:APP_MODE}, null, 1)], {type:'application/json'});
   const nm = facilityFolder() + '_' + (S.mode === 'siltae' ? '실태조사' : '정기안전점검') + '_' + new Date().toISOString().slice(0,10);
   await saveBlob(nm + '.json', blob, facilityFolder());
 }
@@ -2059,6 +2070,7 @@ async function exportJSON(){
      - 같은 시설물(또는 한쪽 시설물명이 비어 있음): 기본정보 빈칸·자료수집 상세·비교사진·추가 전경까지 유지
      - 다른 시설물: 용역 정보·기술자 명단·장비·일정·부록 구성·회사 첨부(도장·등록증)는 유지하고,
        앞 시설물의 시설물별 자료(위치도·전경·4면 사진, 추가 전경, 비교사진, 자료수집 상세)는 비운다 (확인 창) */
+let _importNote = '';
 function facName(s){ return String(s || '').replace(/\s+/g, ''); }
 async function applyImported(data){
   if (!data || typeof data !== 'object' || !data.state || typeof data.state !== 'object') throw new Error('점검 데이터 형식이 아닙니다');
@@ -2087,19 +2099,30 @@ async function applyImported(data){
   if (!S.cap || typeof S.cap !== 'object') S.cap = {};
   if (office) {
     const blank = v => v === undefined || v === null || v === '';
-    /* 회사·용역 공통 자료: 파일에 없으면 사무실 것을 유지 */
-    if (!S.engineers && cur.engineers) S.engineers = cur.engineers;
-    if (!S.appendix && cur.appendix) S.appendix = cur.appendix;
-    if (!S.equip && cur.equip) S.equip = cur.equip;
-    if (!S.sched && cur.sched) S.sched = cur.sched;
-    if (Object.keys(S.attNames || {}).length === 0) S.attNames = cur.attNames || {};
-    (facChange ? META_JOB_KEYS : Object.keys(curMeta)).forEach(k => { if (blank(S.meta[k]) && !blank(curMeta[k])) S.meta[k] = curMeta[k]; });
-    if (!facChange) {
-      /* 같은 시설물: 사무실에서 미리 넣어 둔 시설물별 자료도 유지 */
-      if (!S.detail && cur.detail) S.detail = cur.detail;
-      if (!S.compare && cur.compare) S.compare = cur.compare;
-      if (!S.views && cur.views) S.views = cur.views;
-    }
+    /* 이 PC 에서 내보낸 자료를 현장용에서 저장해 온 파일이고, 그 파일이 사무실을 떠난 뒤에 사무실 화면을 고쳤다면
+       사무실에서만 고칠 수 있는 내용은 화면 것이 최신이다 (현장용에는 그 입력 칸이 없으므로 파일 쪽은 예전 값) */
+    const keepOffice = !facChange && data.app === 'field' && !!OFFICE_ID && inc._oid === OFFICE_ID
+                       && !!inc._ot && !!cur._ot && cur._ot > inc._ot;
+    const OFFICE_KEYS = ['engineers', 'appendix', 'equip', 'sched'];           /* 회사·용역 공통 */
+    const FAC_OFFICE_KEYS = ['detail', 'compare', 'views'];                     /* 시설물별 (사무실 입력) */
+    OFFICE_KEYS.forEach(k => { if (cur[k] && (keepOffice || !S[k])) S[k] = cur[k]; });
+    if (!facChange) FAC_OFFICE_KEYS.forEach(k => { if (cur[k] && (keepOffice || !S[k])) S[k] = cur[k]; });
+    /* 기본정보: 빈칸은 서로 채우고, 둘 다 값이 있으면 — 용역 정보·보고서 번호는 (사무실이 더 최신이면) 화면 것, 나머지는 파일 것 */
+    const jobKeys = META_JOB_KEYS.concat(['reportNo']);
+    (facChange ? META_JOB_KEYS : Object.keys(curMeta)).forEach(k => {
+      if (blank(curMeta[k])) return;
+      if (blank(S.meta[k]) || (keepOffice && jobKeys.includes(k))) S.meta[k] = curMeta[k];
+    });
+    /* 첨부 이름표: 첨부 파일은 이 PC 에만 있다(JSON 에는 들어가지 않음) → 화면 것 + 파일에 적힌 것 중 이 PC 에 실제로 있는 것만 */
+    const names = Object.assign({}, inc.attNames || {}, cur.attNames || {});
+    const have = await new Promise(res => {
+      if (!db) return res(null);
+      try { const rq = db.transaction('atts').objectStore('atts').getAllKeys(); rq.onsuccess = () => res(new Set(rq.result)); rq.onerror = () => res(null); }
+      catch(e) { res(null); }
+    });
+    S.attNames = {};
+    Object.keys(names).forEach(k => { if (!have || have.has(k)) S.attNames[k] = names[k]; });
+    _importNote = keepOffice ? '· 파일을 현장에 보낸 뒤 사무실에서 고친 용역 정보·명단·자료수집 상세·장비·부록·비교사진은 화면 것을 유지했습니다' : '';
   }
   if (db && data.photos) {
     await new Promise(res => {
@@ -2137,6 +2160,7 @@ function importSummary(){
     if (miss.length) t += NL + '· 전경 사진 없음: ' + miss.join('·') + ' (6절 첨부 칸에 넣으세요)';
     const need = ['yongyeok','client','facility','location'].filter(k => !S.meta[k]);
     if (need.length) t += NL + '· 기본정보(용역명·관리주체 등)에 빈칸이 있습니다 — 0절 확인';
+    if (_importNote) t += NL + _importNote;
   }
   return t;
 }
