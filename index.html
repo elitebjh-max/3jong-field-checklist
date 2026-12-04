@@ -113,6 +113,10 @@
   .defect .mvd{background:#fff; color:#333; border:1px solid #999; border-radius:6px; font-size:11px; padding:2px 8px; cursor:pointer;}
   .defect .mvd:disabled{opacity:.3; cursor:default;}
   .adddef{margin-top:8px; font-size:13px; border:1px dashed var(--blue); color:var(--blue); border-radius:6px; padding:7px 12px; background:#f4f8ff; cursor:pointer; display:inline-block;}
+  .sitelab{margin-top:8px; font-size:13px;}
+  .sitelab span{font-size:11.5px; color:#667;}
+  .att.fromfield{outline:2px dashed var(--blue); outline-offset:1px;}
+  .att.fromfield .fname{color:var(--blue); font-weight:700;}
   .insdef{display:flex; align-items:center; gap:8px; margin-top:8px; font-size:11.5px; color:var(--blue); cursor:pointer; opacity:.7; user-select:none;}
   .insdef::before, .insdef::after{content:''; flex:1; border-top:1px dashed #9db7dd;}
   .insdef:hover{opacity:1; font-weight:700;}
@@ -297,6 +301,21 @@ const ATT_SLOTS = [
  {key:'기술사 자격증', label:'기술사 자격증 (건축구조기술사)', target:'보고서 앞부분 — 제출문 뒤', img:false},
  {key:'기타 등록증', label:'기타 등록증 (사업자등록증 등 — 여러 장 가능)', target:'보고서 앞부분 — 제출문 뒤', img:false},
 ];
+/* 건축물 전경 사진 (4. 필수 사진에서 촬영) — 사무실 6절의 해당 첨부 칸이 비어 있으면 묶음의 첫 장이 보고서에 쓰인다.
+   (서버 server.py 의 SITE_PHOTO_SLOTS 와 같은 짝 — 함께 고칠 것) */
+const SITE_PHOTOS = [
+ {owner:'site0', slot:'전경사진', label:'전경 (대표 사진)', use:'전경사진 페이지·1.2.3절'},
+ {owner:'site1', slot:'정면사진', label:'정면', use:'1.2.4절·부록-3 전경 사진'},
+ {owner:'site2', slot:'배면사진', label:'배면', use:'1.2.4절·부록-3 전경 사진'},
+ {owner:'site3', slot:'좌측면사진', label:'좌측면', use:'1.2.4절·부록-3 전경 사진'},
+ {owner:'site4', slot:'우측면사진', label:'우측면', use:'1.2.4절·부록-3 전경 사진'},
+];
+/* 이 모드(정기안전점검/실태조사)의 보고서에 쓰이는 전경 사진 묶음 — 실태조사 보고서는 대표 전경만 사용 */
+function sitePhotos(){ return S.mode === 'siltae' ? SITE_PHOTOS.slice(0, 1) : SITE_PHOTOS; }
+/* 시설물이 바뀌면 비워야 하는 첨부 칸 (시설물별 사진) */
+const FACILITY_ATT_SLOTS = ['위치도', '전경사진', '정면사진', '배면사진', '좌측면사진', '우측면사진'];
+/* 용역 단위 기본정보 (같은 용역의 다른 시설물에도 그대로 쓰는 값) */
+const META_JOB_KEYS = ['yongyeok', 'client', 'clientHead', 'joint', 'contract', 'periodStart', 'periodEnd', 'cost', 'dateYM'];
 const APPENDIX_DEFAULT_J = [
  {title:'부록-1 과업지시서', on:true},
  {title:'부록-2 계약서', on:true},
@@ -486,6 +505,9 @@ function movePhoto(ownerId, pid, toIdx){
 }
 let _phDrag = null;
 function renderPhotos(ownerId){
+  /* 전경 사진 묶음이 바뀌면 (사무실용) 6절의 해당 첨부 칸 미리보기도 다시 그린다 */
+  const sp0 = SITE_PHOTOS.find(x => x.owner === ownerId);
+  if (sp0) renderAtts(sp0.slot);
   const list = document.getElementById('ph_' + ownerId);
   if (!list || !db) return;
   const tx = db.transaction('photos').objectStore('photos');
@@ -684,8 +706,23 @@ function renderAtts(slotKey){
   zone.querySelectorAll('.att').forEach(e => e.remove());
   const hint = zone.querySelector('.drophint');
   const keys = attKeys(slotKey);
-  if (hint) hint.style.display = keys.length ? 'none' : 'block';
+  /* 전경 사진 칸: 첨부가 없으면 현장에서 찍은 사진(묶음의 첫 장)이 보고서에 쓰인다 → 그 사진을 보여 준다 */
+  const sp = SITE_PHOTOS.find(x => x.slot === slotKey);
+  const fpid = (!keys.length && sp) ? photoKeys(sp.owner)[0] : null;
+  if (hint) hint.style.display = (keys.length || fpid) ? 'none' : 'block';
   const tok = zone._tok = (zone._tok || 0) + 1;     /* 그리는 도중에 다시 그리기가 시작되면 앞의 것은 버린다 (썸네일 중복 방지) */
+  if (fpid) {
+    db.transaction('photos').objectStore('photos').get(fpid).onsuccess = e => {
+      const data = e.target.result;
+      if (!data || zone._tok !== tok) return;
+      const d = document.createElement('div'); d.className = 'att fromfield';
+      d.title = '현장에서 찍은 사진(4. 필수 사진 — ' + sp.label + ' 묶음의 첫 장)을 씁니다. 다른 사진을 여기에 넣으면 그 사진을 씁니다.';
+      const im = document.createElement('img'); im.src = data; d.appendChild(im);
+      const nm = document.createElement('div'); nm.className = 'fname'; nm.textContent = '현장 사진 사용';
+      d.appendChild(nm);
+      zone.appendChild(d);
+    };
+  }
   const tx = db.transaction('atts').objectStore('atts');
   keys.forEach(id => {
     tx.get(id).onsuccess = e => {
@@ -778,14 +815,16 @@ function apxInfoHTML(kind){
   const warn = t => '<span class="warn">' + t + '</span>';
   if (kind === 'field') {
     const faces = [['정면사진','정면'],['배면사진','배면'],['좌측면사진','좌측면'],['우측면사진','우측면']];
-    const miss = faces.filter(f => !attKeys(f[0]).length).map(f => f[1]);
+    const siteN = slot => { const sp = SITE_PHOTOS.find(x => x.slot === slot); return sp ? photoKeys(sp.owner).length : 0; };
+    const miss = faces.filter(f => !attKeys(f[0]).length && !siteN(f[0])).map(f => f[1]);
+    const nSite = faces.filter(f => !attKeys(f[0]).length && siteN(f[0])).length;
     const nExtra = (S.views || []).filter(v => attKeys('view:' + v.id).length).length;
     const nDefPh = S.defects.reduce((n, _, i) => n + photoKeys('def' + i).length, 0);
     const pairs = (S.compare && S.compare.list) || [];
     const eq = (S.equip || []).map((e, i) => [e, i]).filter(x => x[0].name || x[0].model || x[0].use);
     const nEqPh = eq.filter(x => attKeys('equip:' + x[1]).length).length;
     return '<b>앞에서 입력한 자료로 자동 구성됩니다</b> (여기에 다시 넣지 않아도 됩니다)<br>' +
-      '· 전경 사진 — 정면·배면·좌측면·우측면 (위 첨부 슬롯)' + (miss.length ? ' ' + warn('미입력: ' + miss.join('·')) : ' 4면 입력됨') +
+      '· 전경 사진 — 정면·배면·좌측면·우측면 (위 첨부 칸, 비어 있으면 현장 촬영분)' + (miss.length ? ' ' + warn('미입력: ' + miss.join('·')) : ' 4면 입력됨') + (nSite ? ' (현장 사진 ' + nSite + '면 사용)' : '') +
         (nExtra ? ' + 추가 ' + nExtra + '장' : '') + '<br>' +
       '· 균열 및 손상상태 현황 — ' + (S.defects.length ? '결함 ' + S.defects.length + '건 · 사진 ' + nDefPh + '장 (3. 결함 기록, 2.2.5절과 같은 사진)' : '결함 기록이 없으면 이 구간은 빠집니다') + '<br>' +
       '· 이전점검 비교 사진 — ' + (pairs.length ? pairs.length + '쌍 (3-1절)' : '3-1절에 넣은 쌍이 없으면 이 구간은 빠집니다') + '<br>' +
@@ -1254,8 +1293,21 @@ function build(){
     it.appendChild(q); row.appendChild(c); it.appendChild(row);
     s4.appendChild(it);
   });
+  /* 건축물 전경 사진 — 면별로 찍어 두면 사무실에서 다시 넣지 않아도 보고서에 들어간다 */
+  const sv = document.createElement('div'); sv.className = 'item';
+  const svl = document.createElement('div'); svl.className = 'memo-label';
+  svl.textContent = isOffice
+    ? '건축물 전경 사진 (현장 촬영분) — 6절의 해당 첨부 칸이 비어 있으면 각 묶음의 첫 장이 보고서에 들어갑니다. 쓸 사진은 ◀▶ 로 맨 앞에 두세요.'
+    : '건축물 전경 사진 — 면별로 찍어 두면 사무실에서 다시 넣지 않아도 보고서에 들어갑니다 (각 묶음의 첫 장 사용, 순서는 ◀▶).';
+  sv.appendChild(svl);
+  sitePhotos().forEach(sp => {
+    const l = document.createElement('div'); l.className = 'sitelab';
+    l.innerHTML = '<b>' + sp.label + '</b> <span>→ ' + sp.use + '</span>';
+    sv.appendChild(l); sv.appendChild(photoBlock(sp.owner));
+  });
+  s4.appendChild(sv);
   const gp = document.createElement('div'); gp.className = 'item';
-  const gl = document.createElement('div'); gl.className = 'memo-label'; gl.textContent = '전경·위치도·기타 일반 사진 (사무실에서 첨부자료 슬롯에 옮겨 사용)';
+  const gl = document.createElement('div'); gl.className = 'memo-label'; gl.textContent = '위치도용 주변 현황·기타 일반 사진 (보고서에 자동으로 들어가지 않음 — [사진 저장] 으로 꺼내 사용)';
   gp.appendChild(gl); gp.appendChild(photoBlock('general'));
   s4.appendChild(gp);
   M.appendChild(s4);
@@ -1590,7 +1642,11 @@ function showMissing(){
   const req = ['yongyeok','facility','client','location'];
   if (req.some(k => !S.meta[k])) document.getElementById('sec_meta').open = true;
   if (first) first.scrollIntoView({behavior:'smooth', block:'center'});
-  else alert('평가항목이 모두 작성되었습니다.' + (req.some(k => !S.meta[k]) ? '\n(기본정보에 미입력 항목이 있습니다)' : ''));
+  else {
+    const noSite = sitePhotos().filter(sp => !photoKeys(sp.owner).length && !attKeys(sp.slot).length).map(sp => sp.label.replace(/\s*\(.*$/, ''));
+    alert('평가항목이 모두 작성되었습니다.' + (req.some(k => !S.meta[k]) ? '\n(기본정보에 미입력 항목이 있습니다)' : '')
+      + (noSite.length ? '\n(전경 사진 없음: ' + noSite.join('·') + ' — 4. 필수 사진' + (APP_MODE === 'office' ? ' 또는 6절 첨부' : '') + ')' : ''));
+  }
 }
 
 function setMode(m){
@@ -1755,10 +1811,10 @@ function pasteImportModal(){
     + '<button type="button" class="primary" id="pi_ok">불러오기</button><button type="button" id="pi_close">닫기</button>'
     + '<div class="rdhint">지금 화면의 내용은 불러온 내용으로 바뀝니다. 사진은 텍스트에 들어 있지 않습니다.</div></div>';
   m.querySelector('#pi_close').onclick = () => m.remove();
-  m.querySelector('#pi_ok').onclick = () => {
+  m.querySelector('#pi_ok').onclick = async () => {
     const t = m.querySelector('#pi_txt').value.trim();
     if (!t) return;
-    try { applyImported(JSON.parse(t)); m.remove(); alert('불러오기 완료'); }
+    try { if (await applyImported(JSON.parse(t))) { m.remove(); alert(importSummary()); } }
     catch(e) { alert('불러오지 못했습니다: ' + e.message + String.fromCharCode(10) + '복사한 텍스트 전체를 빠짐없이 붙여넣었는지 확인하세요.'); }
   };
   document.body.appendChild(m);
@@ -1934,11 +1990,12 @@ function photoFileList(photos){
   /* pid = <owner>_<timestamp>_<rand>, owner = item<N> | def<N> | general */
   const clip = (s, n) => { s = safeName(s); return (s.length > n ? s.slice(0, n) : s).trim(); };
   const info = Object.keys(photos).map(pid => {
-    const m = pid.match(/^(item|def|general)(\d*)_(\d+)_/);
+    const m = pid.match(/^(item|def|general|site)(\d*)_(\d+)_/);
     const kind = m ? m[1] : 'etc', idx = m ? +m[2] : 0, ts = m ? +m[3] : 0;
     let label, ord;
     if (kind === 'item') { const it = ITEMS.find(i => i.no === idx); label = '항목' + String(idx).padStart(2, '0') + '_' + clip(it ? it.t : '', 20); ord = idx; }
     else if (kind === 'def') { const df = S.defects[idx] || {}; label = '결함' + String(idx + 1).padStart(2, '0') + '_' + clip([df.area, df.floor, df.content].filter(Boolean).join('_'), 40); ord = 100 + idx; }
+    else if (kind === 'site') { const sp = SITE_PHOTOS[idx]; label = '전경_' + (idx === 0 ? '대표' : clip(sp ? sp.label : String(idx), 10)); ord = 50 + idx; }
     else { label = '일반'; ord = 900; }
     return {pid, kind:kind + idx, label, ord, ts};
   });
@@ -1996,35 +2053,102 @@ async function exportJSON(){
   const nm = facilityFolder() + '_' + (S.mode === 'siltae' ? '실태조사' : '정기안전점검') + '_' + new Date().toISOString().slice(0,10);
   await saveBlob(nm + '.json', blob, facilityFolder());
 }
-function applyImported(data){
+/* 점검 자료 불러오기.  반환: 불러왔으면 true, 사용자가 취소하면 false
+   현장용: 화면 내용을 파일 내용으로 바꾼다.
+   사무실용: 파일(현장 JSON)에 없는 것은 사무실에서 넣어 둔 것을 그대로 둔다.
+     - 같은 시설물(또는 한쪽 시설물명이 비어 있음): 기본정보 빈칸·자료수집 상세·비교사진·추가 전경까지 유지
+     - 다른 시설물: 용역 정보·기술자 명단·장비·일정·부록 구성·회사 첨부(도장·등록증)는 유지하고,
+       앞 시설물의 시설물별 자료(위치도·전경·4면 사진, 추가 전경, 비교사진, 자료수집 상세)는 비운다 (확인 창) */
+function facName(s){ return String(s || '').replace(/\s+/g, ''); }
+async function applyImported(data){
   if (!data || typeof data !== 'object' || !data.state || typeof data.state !== 'object') throw new Error('점검 데이터 형식이 아닙니다');
-  const keep = {engineers:S.engineers, appendix:S.appendix, attNames:S.attNames, compare:S.compare, views:S.views};
+  const NL = String.fromCharCode(10);
+  const cur = S, inc = data.state, office = APP_MODE === 'office';
+  const curMeta = cur.meta || {}, incMeta = (inc.meta && typeof inc.meta === 'object') ? inc.meta : {};
+  const a = facName(curMeta.facility), b = facName(incMeta.facility);
+  const facChange = office && !!a && !!b && a !== b;
+  if (facChange) {
+    if (!confirm('다른 시설물의 자료입니다.' + NL + '  지금 화면: ' + curMeta.facility + NL + '  불러올 파일: ' + incMeta.facility + NL + NL
+        + '[확인] 불러올 시설물로 바꿉니다.' + NL
+        + ' · 그대로 두는 것: 용역 정보, 기술자 명단, 사용장비·일정, 도장·등록증, 부록 구성과 부록에 붙인 파일' + NL
+        + ' · 비우는 것(앞 시설물 자료): 위치도·전경·정면·배면·측면 사진, 추가 전경, 이전점검 비교 사진, 자료수집 상세(0-2절)' + NL
+        + '   ※ 부록에 붙인 시설물별 파일(사전조사자료·시설물관리대장 등)은 직접 바꿔 넣으세요.' + NL + NL
+        + '[취소] 불러오지 않습니다. (같은 시설물인데 이름만 다르게 적혔다면 시설물명을 맞춘 뒤 다시 불러오세요)')) return false;
+    /* 앞 시설물의 시설물별 첨부 비우기 (S 가 아직 앞 시설물일 때) */
+    const moves = FACILITY_ATT_SLOTS.map(k => [k, null]);
+    (cur.views || []).forEach(v => moves.push(['view:' + v.id, null]));
+    ((cur.compare && cur.compare.list) || []).forEach(pr => { moves.push(['cmp:' + pr.id + ':prev', null]); moves.push(['cmp:' + pr.id + ':cur', null]); });
+    await moveAttSlots(moves);
+  }
   S = Object.assign({mode:'jeonggi', meta:{}, ans:{}, opinion:{}, defects:[], prep:{}, phreq:{}, sum:{}, cap:{},
-                     engineers:null, appendix:null, attNames:{}}, data.state);
-  /* 사무실에서 현장 JSON을 불러올 때: 사무실에서 이미 입력한 명단·첨부는 유지 */
-  if (APP_MODE === 'office') {
-    if (!S.engineers && keep.engineers) S.engineers = keep.engineers;
-    if (!S.appendix && keep.appendix) S.appendix = keep.appendix;
-    if (!S.compare && keep.compare) S.compare = keep.compare;
-    if (!S.views && keep.views) S.views = keep.views;
-    if (Object.keys(S.attNames || {}).length === 0) S.attNames = keep.attNames || {};
+                     engineers:null, appendix:null, attNames:{}}, inc);
+  if (!S.meta || typeof S.meta !== 'object') S.meta = {};
+  if (!Array.isArray(S.defects)) S.defects = [];
+  if (!S.cap || typeof S.cap !== 'object') S.cap = {};
+  if (office) {
+    const blank = v => v === undefined || v === null || v === '';
+    /* 회사·용역 공통 자료: 파일에 없으면 사무실 것을 유지 */
+    if (!S.engineers && cur.engineers) S.engineers = cur.engineers;
+    if (!S.appendix && cur.appendix) S.appendix = cur.appendix;
+    if (!S.equip && cur.equip) S.equip = cur.equip;
+    if (!S.sched && cur.sched) S.sched = cur.sched;
+    if (Object.keys(S.attNames || {}).length === 0) S.attNames = cur.attNames || {};
+    (facChange ? META_JOB_KEYS : Object.keys(curMeta)).forEach(k => { if (blank(S.meta[k]) && !blank(curMeta[k])) S.meta[k] = curMeta[k]; });
+    if (!facChange) {
+      /* 같은 시설물: 사무실에서 미리 넣어 둔 시설물별 자료도 유지 */
+      if (!S.detail && cur.detail) S.detail = cur.detail;
+      if (!S.compare && cur.compare) S.compare = cur.compare;
+      if (!S.views && cur.views) S.views = cur.views;
+    }
   }
   if (db && data.photos) {
-    const tx = db.transaction('photos','readwrite').objectStore('photos');
-    Object.entries(data.photos).forEach(([k, v]) => tx.put(v, k));
+    await new Promise(res => {
+      let tx;
+      try { tx = db.transaction('photos', 'readwrite'); } catch(e) { return res(); }
+      const st = tx.objectStore('photos');
+      Object.entries(data.photos).forEach(([k, v]) => st.put(v, k));
+      tx.oncomplete = res; tx.onerror = tx.onabort = res;
+    });
+  }
+  /* 화면에서 더 이상 쓰지 않는 사진(앞에 보던 자료의 것)은 기기 저장소에서 지운다 — 불러올 때마다 쌓이지 않게 */
+  if (db) {
+    await new Promise(res => {
+      let tx;
+      try { tx = db.transaction('photos', 'readwrite'); } catch(e) { return res(); }
+      const st = tx.objectStore('photos'), rq = st.getAllKeys();
+      rq.onsuccess = () => rq.result.forEach(k => { if (!(k in S.cap)) st.delete(k); });
+      tx.oncomplete = res; tx.onerror = tx.onabort = res;
+    });
   }
   save(); build();
+  return true;
 }
-function importJSON(ev){
+/* 불러온 뒤 알림 — 무엇이 들어왔고(평가·결함·사진), 전경 사진이 어디까지 준비됐는지 */
+function importSummary(){
+  const NL = String.fromCharCode(10);
+  const items = activeItems(), done = items.filter(i => S.ans[i.no]).length;
+  let t = '불러오기 완료' + (S.meta.facility ? ' — ' + S.meta.facility : '') + NL
+        + '· 평가항목 ' + done + '/' + items.length + ', 결함 ' + S.defects.length + '건, 사진 ' + Object.keys(S.cap).length + '장';
+  if (APP_MODE === 'office') {
+    const sps = sitePhotos();
+    const fromField = sps.filter(sp => !attKeys(sp.slot).length && photoKeys(sp.owner).length).map(sp => sp.label.replace(/\s*\(.*$/, ''));
+    const miss = sps.filter(sp => !attKeys(sp.slot).length && !photoKeys(sp.owner).length).map(sp => sp.label.replace(/\s*\(.*$/, ''));
+    if (fromField.length) t += NL + '· 전경 사진: 현장 촬영분 사용 — ' + fromField.join('·');
+    if (miss.length) t += NL + '· 전경 사진 없음: ' + miss.join('·') + ' (6절 첨부 칸에 넣으세요)';
+    const need = ['yongyeok','client','facility','location'].filter(k => !S.meta[k]);
+    if (need.length) t += NL + '· 기본정보(용역명·관리주체 등)에 빈칸이 있습니다 — 0절 확인';
+  }
+  return t;
+}
+async function importJSON(ev){
   const f = ev.target.files[0];
-  if (!f) return;
-  const rd = new FileReader();
-  rd.onload = () => {
-    try { applyImported(JSON.parse(rd.result)); alert('불러오기 완료'); }
-    catch(e) { alert('JSON 파싱 실패: ' + e.message); }
-  };
-  rd.readAsText(f);
   ev.target.value = '';
+  if (!f) return;
+  let data;
+  try { data = JSON.parse(await f.text()); }
+  catch(e) { return alert('JSON 파싱 실패: ' + e.message); }
+  try { if (await applyImported(data)) alert(importSummary()); }
+  catch(e) { alert('불러오지 못했습니다: ' + e.message); }
 }
 
 /* ====== 폴더 불러오기 (사무실용, 서버 필요) ====== */
