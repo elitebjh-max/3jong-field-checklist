@@ -113,6 +113,11 @@
   .defect .mvd{background:#fff; color:#333; border:1px solid #999; border-radius:6px; font-size:11px; padding:2px 8px; cursor:pointer;}
   .defect .mvd:disabled{opacity:.3; cursor:default;}
   .adddef{margin-top:8px; font-size:13px; border:1px dashed var(--blue); color:var(--blue); border-radius:6px; padding:7px 12px; background:#f4f8ff; cursor:pointer; display:inline-block;}
+  .insdef{display:flex; align-items:center; gap:8px; margin-top:8px; font-size:11.5px; color:var(--blue); cursor:pointer; opacity:.7; user-select:none;}
+  .insdef::before, .insdef::after{content:''; flex:1; border-top:1px dashed #9db7dd;}
+  .insdef:hover{opacity:1; font-weight:700;}
+  .defect.flash{animation:defflash 1.4s ease-out;}
+  @keyframes defflash{from{background:#fff3c4; border-color:#e0a800;} to{background:#f8fafc; border-color:#d0d8e0;}}
   /* 첨부자료 (사무실용) */
   .slot{border:1px solid #d5d5d5; border-radius:8px; margin:8px 12px; background:#fff;}
   .slot .shead{display:flex; justify-content:space-between; align-items:center; padding:7px 10px; background:#f0f0f0; border-bottom:1px solid #e0e0e0; border-radius:8px 8px 0 0; gap:6px;}
@@ -571,13 +576,29 @@ function rekeyDefPhotos(map){
 }
 let _defBusy = false;
 async function changeDefects(map, mutate){
-  if (_defBusy) return;
+  if (_defBusy) return false;
   _defBusy = true;
+  let ok = false;
   try {
-    if (await rekeyDefPhotos(map)) { mutate(); save(); }
+    if (await rekeyDefPhotos(map)) { mutate(); save(); ok = true; }
     else alert('사진을 옮기지 못해 변경을 취소했습니다. 잠시 후 다시 시도하세요.');
   } finally { _defBusy = false; }
   renderDefects();
+  return ok;
+}
+/* i 번째 자리에 빈 결함을 넣는다 (i = 결함 수 → 맨 아래). 뒤 결함들의 사진 번호는 하나씩 밀린다 */
+async function insertDefect(i){
+  i = Math.max(0, Math.min(i, S.defects.length));
+  const map = {};
+  for (let k = i; k < S.defects.length; k++) map[k] = k + 1;
+  if (!await changeDefects(map, () => { S.defects.splice(i, 0, {}); })) return;
+  const box = document.getElementById('def_' + i);
+  if (!box) return;
+  box.classList.add('flash');
+  box.scrollIntoView({block: 'nearest'});
+  /* 사무실 화면은 바로 입력할 수 있게 첫 칸에 커서 (현장용은 키보드가 튀어나오지 않게 표시만) */
+  const inp = box.querySelector('input[type=text]');
+  if (inp && APP_MODE === 'office') inp.focus({preventScroll: true});
 }
 function moveDefect(i, j){
   if (j < 0 || j >= S.defects.length) return;
@@ -1157,14 +1178,21 @@ function build(){
       cap.value = pair.cap || '';
       cap.oninput = () => { pair.cap = cap.value; pair.auto = false; save(); };
       hd.appendChild(no); hd.appendChild(cap);
-      if (S.defects.length) {
+      {
         const sel = document.createElement('select'); sel.title = '금회 사진과 설명을 3. 결함 기록에서 가져옵니다';
-        const o0 = document.createElement('option'); o0.value = ''; o0.textContent = '결함에서 가져오기…'; sel.appendChild(o0);
-        S.defects.forEach((df, di) => {
-          const o = document.createElement('option'); o.value = di;
-          o.textContent = '#' + (di + 1) + ' ' + (defCaption(df) || '(내용 없음)') + (photoKeys('def' + di).length ? '' : ' — 사진 없음');
-          sel.appendChild(o);
-        });
+        /* 목록은 펼칠 때마다 다시 만든다 — 결함을 추가·삭제·순서 변경한 뒤에도 번호가 어긋나지 않게 */
+        const fill = () => {
+          sel.innerHTML = '';
+          const o0 = document.createElement('option'); o0.value = '';
+          o0.textContent = S.defects.length ? '결함에서 가져오기…' : '결함에서 가져오기… (결함 기록 없음)'; sel.appendChild(o0);
+          S.defects.forEach((df, di) => {
+            const o = document.createElement('option'); o.value = di;
+            o.textContent = '#' + (di + 1) + ' ' + (defCaption(df) || '(내용 없음)') + (photoKeys('def' + di).length ? '' : ' — 사진 없음');
+            sel.appendChild(o);
+          });
+        };
+        fill();
+        sel.onmousedown = sel.onfocus = sel.ontouchstart = fill;
         sel.onchange = async () => { if (sel.value === '') return; await cmpFromDefect(pair, +sel.value); save(); build(); };
         hd.appendChild(sel);
       }
@@ -1474,9 +1502,14 @@ function renderDefects(){
   if (!wrap) return;
   wrap.innerHTML = '';
   const info = document.createElement('div'); info.style.cssText = 'font-size:12.5px;color:#555;';
-  info.textContent = '결함 1건 = 보고서 표 1행 + 사진. 【사진N】 번호는 위에서부터 자동 부여됩니다. 결함 순서는 ▲▼, 한 결함 안의 사진 순서는 사진의 ◀▶ 또는 끌어다 놓기로 바꿉니다.';
+  info.textContent = '결함 1건 = 보고서 표 1행 + 사진. 【사진N】 번호는 위에서부터 자동 부여됩니다. 결함 순서는 ▲▼, 한 결함 안의 사진 순서는 사진의 ◀▶ 또는 끌어다 놓기로 바꿉니다. 중간에 넣으려면 결함 사이의 「＋ 여기에 결함 추가」를 누릅니다.';
   wrap.appendChild(info);
   S.defects.forEach((df, i) => {
+    /* 이 결함 앞자리에 끼워 넣기 (맨 아래는 기존 [＋ 결함 추가]) */
+    const ins = document.createElement('div'); ins.className = 'insdef'; ins.textContent = '＋ 여기에 결함 추가';
+    ins.title = '결함 #' + (i + 1) + ' 앞에 새 결함을 넣습니다 (뒤 결함의 사진 번호는 하나씩 밀림)';
+    ins.onclick = () => insertDefect(i);
+    wrap.appendChild(ins);
     const box = document.createElement('div'); box.className = 'defect'; box.id = 'def_' + i;
     const rm = document.createElement('button'); rm.className = 'rm'; rm.textContent = '삭제';
     rm.onclick = () => { if (confirm('결함 #' + (i + 1) + ' 을 삭제할까요?')) removeDefect(i); };
@@ -1515,7 +1548,7 @@ function renderDefects(){
     wrap.appendChild(box);
   });
   const add = document.createElement('span'); add.className = 'adddef'; add.textContent = '＋ 결함 추가';
-  add.onclick = () => { S.defects.push({}); save(); renderDefects(); renderAllPhotos(); };
+  add.onclick = () => insertDefect(S.defects.length);
   wrap.appendChild(add);
   renderAllPhotos();
 }
