@@ -254,6 +254,18 @@ const EXPHOTOS = {"1": {"a": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD
 
 /* 결과표 '종 류' 칸에 쓰는 제3종시설물 지정 범위 문구 (report_data.py FAC_KINDS — 고르거나 직접 고쳐 쓸 수 있음) */
 const FAC_KINDS = ["준공 후 15년이 경과된 5층 이상 ~ 15층 이하인 아파트", "준공 후 15년이 경과된 연면적 660㎡ 초과, 4층 이하인 연립주택", "준공 후 15년이 경과된 660㎡ 초과인 기숙사", "준공 후 15년이 경과된 11층 이상 ~ 16층 미만 또는 연면적 5,000㎡ 이상 ~ 30,000㎡ 미만인 건축물", "준공 후 15년이 경과된 연면적 1,000㎡ 이상 ~ 5,000㎡ 미만인 문화 및 집회시설, 종교시설, 판매시설, 운수시설, 의료시설, 교육연구시설, 노유자시설, 수련시설, 운동시설, 숙박시설, 위락시설, 관광 휴게시설, 장례시설", "준공 후 15년이 경과된 연면적 500㎡ 이상 ~ 1,000㎡ 미만인 문화 및 집회시설(공연장 및 집회장만 해당한다), 종교시설 및 운동시설", "준공 후 15년이 경과된 연면적 300㎡ 이상 ~ 1,000㎡ 미만의 위락시설 및 관광 휴게시설", "준공 후 15년이 경과된 연면적 1,000㎡ 이상인 공공업무시설", "준공 후 15년이 경과된 연면적 5,000㎡ 미만인 지하도상가", "중앙행정기관의 장 또는 지방자치단체의 장이 재난예방을 위해 안전관리가 필요한 것으로 인정하는 건축물"];
+/* 2.3절 공중이 이용하는 부위 (report_data.py PUBLIC_PARTS·PUBLIC_LINK) — 사무실 화면 5-1절에서 부위별 결과를 적는다.
+   link = 연동되는 점검표 항목 번호, na = 따로 고르지 않으면 '해당없음'인 부위. 판정 규칙은 server.py _public_use 와 같아야 한다 */
+const PUB_PARTS = [{"name": "추락방지시설", "rows": [["규격", "지지구조 철물, 연결재 등의 규격"], ["접합 및 고정상태", "지지구조 철물, 연결재 등의 접합 및 고정상태"], ["탈락 및 파손", "지지구조 철물, 연결재 등의 탈락 및 파손 유무"], ["부식도", "지지구조 철물, 연결재 등의 부식유무"], ["처짐변형", "지지구조 철물, 연결재 등의 처짐 및 변형유무"]], "link": [15, 16], "na": false}, {"name": "도로포장", "rows": [["아스팔트 상태", "균열, 함몰, 단차 및 요철, 블리딩, 마모 발생 상태"], ["콘크리트 상태", "균열, 마모, 박리, 파손 발생 상태"], ["신축이음 전후, 구조물 경계부", "단차, 파손 발생 상태"], ["곡선부, 중차량 통행차로", "마모, 바퀴자국 발생 상태"], ["배수구 주변", "물고임 발생 상태"]], "link": [], "na": false}, {"name": "도로부 신축이음부", "rows": [["설치 및 관리상태", "충격음, 본체유동 및 파손, 누수, 유간부족 및 과다, 유간 오물퇴적 발생 상태"], ["고무재", "고무판 마모, 강판노출 및 부식 상태"], ["강재", "강재 연결부 이완 및 파손 상태"], ["-", "단차(본체, 교면포장, 접속슬래브), 균열 및 파손 발생 상태"]], "link": [], "na": true}, {"name": "환기구 등의 덮개", "rows": [["규격", "지지구조 및 연결재 등의 규격"], ["접합 및 고정상태", "지지구조, 연결재 등의 접합 및 고정상태"], ["탈락 및 파손", "지지구조, 연결재 등의 탈락 및 파손 유무"], ["부식도", "지지구조, 연결재 등의 부식 유무"], ["걸침턱 및 추락방지시설", "걸침턱, 추락방지시설 등의 상태 및 유무"], ["처짐변형", "환기구 덮개 등의 처짐 및 변형 유무"]], "link": [17], "na": false}];
+function pubState(pi){
+  const p = PUB_PARTS[pi];
+  const texts = p.rows.some((_, ri) => (S.meta['pubr_' + pi + '_' + ri] || '').trim());
+  const grades = p.link.map(n => S.ans[n]);
+  const sel = S.meta['pub_' + pi] || '';
+  const auto = p.link.length ? (grades.every(g => g === 'na') ? 'na' : 'ok') : (p.na ? 'na' : 'ok');
+  return {state: sel || auto, auto, sel, texts,
+          pending: !sel && !texts && grades.some(g => g === 'c' || g === 'd' || g === 'e')};
+}
 
 const CAT_LABEL = {main:'주요시설', general:'일반시설', sub:'부대시설'};
 const CAT_W = {main:0.6, general:0.2, sub:0.2};
@@ -927,6 +939,17 @@ function build(){
     fk.appendChild(dl);
     g2.appendChild(fk);
   }
+  if (isOffice) {
+    /* 1.2.1 일반현황 표 맨 아래 '규모 및 제원 추가사항' 칸 (동별 구성·증축 이력 등 — 비우면 '특이사항 없음') */
+    const fx = document.createElement('div'); fx.className = 'field'; fx.style.gridColumn = '1 / -1';
+    const fl = document.createElement('label'); fl.textContent = '규모 및 제원 추가사항 (1.2.1 일반현황 표 · 비우면 「특이사항 없음」)';
+    const ft = document.createElement('textarea'); ft.style.marginTop = '0';
+    ft.placeholder = '예: 본관(철근콘크리트조, 지하1층/지상3층), 부관(철근콘크리트조, 지상3층, 2015년 증축)';
+    ft.value = S.meta.fmsExtra || '';
+    ft.oninput = () => { S.meta.fmsExtra = ft.value; save(); };
+    fx.appendChild(fl); fx.appendChild(ft);
+    g2.appendChild(fx);
+  }
   s0.appendChild(g2);
   const sh3 = document.createElement('div'); sh3.className = 'subhead'; sh3.textContent = '자료 확보 여부 (2.1절)';
   s0.appendChild(sh3);
@@ -1350,9 +1373,17 @@ function build(){
        ['sumSub','부대시설 조사 결과 요약'],
        ['sumOverall','책임기술자 종합의견'],
        ['sumSpecial','유지관리 특별 요구사항 (기타 요구사항)']];
-  fields.forEach(([k, l]) => {
+  if (isOffice) {
+    /* 사무실용: 결과표 '주요 보수·보강'·4장 보수·보강 방법, 결과표 라. 참고사항 '차기 정기점검 시 중점 점검부위' */
+    fields.push(['sumRepair', '주요 보수·보강 방법 (한 줄에 하나 · 비우면 「3. 결함 기록」의 조치를 방법별로 묶어 자동 작성)',
+                 '예: 0.3mm 미만 균열 : 표면처리 보수']);
+    if (!isSiltae) fields.push(['nextFocus', '차기 정기점검 시 중점 점검부위 (결과표 라. 참고사항 · 비우면 「해당 없음」 · 2~3줄 이내)',
+                                '예: 지하1층 펌프실 벽체 박락 부위, 옥상 파라펫 난간']);
+  }
+  fields.forEach(([k, l, ph]) => {
     const lab = document.createElement('div'); lab.className = 'memo-label'; lab.textContent = l;
     const t = document.createElement('textarea'); t.value = S.meta[k] || '';
+    if (ph) t.placeholder = ph;
     t.oninput = () => { S.meta[k] = t.value; save(); };
     it5.appendChild(lab); it5.appendChild(t);
   });
@@ -1369,6 +1400,51 @@ function build(){
   it5.appendChild(mdr);
   s5.appendChild(it5);
   M.appendChild(s5);
+
+  /* 5-1. (사무실용·정기안전점검) 공중이 이용하는 부위 점검결과 — 보고서 2.3절 표 2.3.12~2.3.21 과 2.3.3 2) 문장.
+     추락방지시설은 점검표 15·16번, 환기구 등의 덮개는 17번과 연동(모두 '해당없음'이면 해당없음). 결함은 해당 조사항목 칸에 짧게 적는다 */
+  if (isOffice && !isSiltae) {
+    const sp = section('5-1. 공중이 이용하는 부위 점검결과', 'pub', '보고서 2.3절 — 점검표 15·16·17번과 연동, 결함은 조사항목 칸에 짧게 입력');
+    const itp = document.createElement('div'); itp.className = 'item';
+    PUB_PARTS.forEach((p, pi) => {
+      const st = pubState(pi);
+      const head = document.createElement('div'); head.className = 'memo-label';
+      head.style.cssText = 'font-weight:700; color:#333; font-size:12.5px;' + (pi ? ' margin-top:12px;' : '');
+      head.textContent = (pi + 1) + ') ' + p.name + (p.link.length ? ' — 점검표 ' + p.link.join('·') + '번과 연동' : '');
+      itp.appendChild(head);
+      const row = document.createElement('div'); row.className = 'chips';
+      [['', '자동 (' + (st.auto === 'na' ? '해당없음' : '부위 있음') + ')'], ['ok', '부위 있음'], ['na', '해당없음']].forEach(([v, t]) => {
+        const c = document.createElement('span'); c.className = 'chip' + (st.sel === v ? ' sel' : '');
+        c.textContent = t;
+        c.onclick = () => { S.meta['pub_' + pi] = v; save(); build(); };
+        row.appendChild(c);
+      });
+      itp.appendChild(row);
+      if (st.pending) {
+        const w = document.createElement('div'); w.className = 'memo-label'; w.id = 'pubwarn_' + pi; w.style.color = '#c62828';
+        w.textContent = '점검표 ' + p.link.join('·') + '번에 c 이하 평가가 있습니다 — 아래 해당 조사항목에 결함 내용을 적어 주세요 (비우면 보고서에 ○○○○ 로 표시).';
+        itp.appendChild(w);
+      }
+      if (st.sel === 'na') return;                 /* 해당없음으로 고른 부위는 표 전체가 '해당없음' — 칸 입력 불필요 */
+      const g = document.createElement('div'); g.className = 'grid2'; g.style.padding = '6px 0 0';
+      p.rows.forEach((rw, ri) => {
+        const f = metaField('pubr_' + pi + '_' + ri, rw[0] === '-' ? rw[1] : rw[0] + ' — ' + rw[1], 'text', '이상없음 (결함이 있을 때만 입력 · 예: 파라펫 높이 미달)');
+        f.style.marginBottom = '0';
+        const inp = f.querySelector('input'); inp.maxLength = 24;
+        inp.onchange = () => build();              /* 결함 문구가 생기거나 없어지면 안내 줄 갱신 */
+        g.appendChild(f);
+      });
+      itp.appendChild(g);
+    });
+    const pl = document.createElement('div'); pl.className = 'memo-label'; pl.style.marginTop = '12px';
+    pl.textContent = '점검결과 문장 (2.3.3 2) · 비우면 위 결과로 자동 작성)';
+    const pt = document.createElement('textarea'); pt.value = S.meta.pubText || '';
+    pt.placeholder = '예: 대상건축물의 공중이 이용하는 부위에 대한 점검결과, 2층 옥상 파라펫의 높이가 낮아 보강이 필요하며, 그 밖의 부위는 양호한 상태인 것으로 조사되었다.';
+    pt.oninput = () => { S.meta.pubText = pt.value; save(); };
+    itp.appendChild(pl); itp.appendChild(pt);
+    sp.appendChild(itp);
+    M.appendChild(sp);
+  }
 
   /* 6. (사무실용) 첨부자료 */
   if (isOffice) {
@@ -1668,7 +1744,11 @@ function showMissing(){
   if (first) first.scrollIntoView({behavior:'smooth', block:'center'});
   else {
     const noSite = sitePhotos().filter(sp => !photoKeys(sp.owner).length && !attKeys(sp.slot).length).map(sp => sp.label.replace(/\s*\(.*$/, ''));
+    /* 사무실용·정기안전점검: 점검표가 c 이하인데 공중이용부위(5-1절)에 결함 내용이 없는 부위 */
+    const pubPend = (APP_MODE === 'office' && S.mode !== 'siltae') ? PUB_PARTS.filter((p, pi) => pubState(pi).pending).map(p => p.name) : [];
+    if (pubPend.length) { const sp = document.getElementById('sec_pub'); if (sp) sp.open = true; }
     alert('평가항목이 모두 작성되었습니다.' + (req.some(k => !S.meta[k]) ? '\n(기본정보에 미입력 항목이 있습니다)' : '')
+      + (pubPend.length ? '\n(공중이용부위 결함 내용 미입력: ' + pubPend.join('·') + ' — 5-1절)' : '')
       + (noSite.length ? '\n(전경 사진 없음: ' + noSite.join('·') + ' — 4. 필수 사진' + (APP_MODE === 'office' ? ' 또는 6절 첨부' : '') + ')' : ''));
   }
 }
